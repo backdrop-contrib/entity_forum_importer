@@ -1,0 +1,9 @@
+{
+  "_config_name": "entity_forum_importer.settings",
+  "batch_size": 200,
+  "table_prefix": "wp_",
+  "default_author_uid": 0,
+  "text_format": "filtered_html",
+  "uploads_dir": "",
+  "old_base_url": ""
+}

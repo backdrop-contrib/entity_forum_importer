@@ -1,0 +1,15 @@
+<?php
+/**
+ * @file
+ * Install and uninstall functions for the Entity Forum Importer module.
+ */
+
+/**
+ * Implements hook_uninstall().
+ */
+function entity_forum_importer_uninstall() {
+  // Delete configuration. The entity_forum_migrate_map table belongs to
+  // entity_forum and is intentionally left intact so a reinstall can resume
+  // or re-verify a migration.
+  config('entity_forum_importer.settings')->delete();
+}

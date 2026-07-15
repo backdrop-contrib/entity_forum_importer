@@ -1,0 +1,411 @@
+<?php
+/**
+ * @file
+ * Entity Forum Importer: imports existing forum content into Entity Forum entities.
+ *
+ * Multi-source by design. Each source lives in its own include file; the
+ * first (and currently only) source is WordPress bbPress
+ * (entity_forum_importer.wpbb.inc), which registers on the Acuity WP Migration Centre
+ * dashboard and uses its shared database connection. A converter for
+ * node/taxonomy-based forums (forum, forum_ng) is planned as a second
+ * source alongside it.
+ *
+ * bbPress import order matters and is enforced by the batch definition:
+ * forums -> topics -> replies -> reply threading -> topic statistics.
+ * Every imported post is recorded in entity_forum's {entity_forum_migrate_map},
+ * which makes re-runs idempotent (existing entities are updated in place).
+ */
+
+/**
+ * Implements hook_menu().
+ */
+function entity_forum_importer_menu() {
+  $items = array();
+
+  // bbPress source: landing page reached from the WPMC dashboard.
+  $items['admin/config/acuity/wpmc/bbforum'] = array(
+    'title' => 'BBForum Content Migration',
+    'page callback' => 'backdrop_get_form',
+    'page arguments' => array('entity_forum_importer_wpbb_import_form'),
+    'access arguments' => array('administer site configuration'),
+    'type' => MENU_CALLBACK,
+  );
+  $items['admin/config/acuity/wpmc/bbforum/import'] = array(
+    'title' => 'Import',
+    'type' => MENU_DEFAULT_LOCAL_TASK,
+    'weight' => -10,
+  );
+  $items['admin/config/acuity/wpmc/bbforum/settings'] = array(
+    'title' => 'Settings',
+    'page callback' => 'backdrop_get_form',
+    'page arguments' => array('entity_forum_importer_settings_form'),
+    'access arguments' => array('administer site configuration'),
+    'type' => MENU_LOCAL_TASK,
+    'weight' => 10,
+  );
+
+  return $items;
+}
+
+/**
+ * Implements hook_acuity_wpmc_group_info().
+ *
+ * Registers the bbPress importer on the Migration Centre dashboard.
+ */
+function entity_forum_importer_acuity_wpmc_group_info() {
+  return array(
+    'wpbb' => array(
+      'title' => t('BBForum Content Migration'),
+      'description' => t('Import bbPress forums, topics and replies into Entity Forum.'),
+      'url' => 'admin/config/acuity/wpmc/bbforum',
+    ),
+  );
+}
+
+/**
+ * Implements hook_config_info().
+ */
+function entity_forum_importer_config_info() {
+  $prefixes['entity_forum_importer.settings'] = array(
+    'label' => t('Entity Forum Importer Settings'),
+    'group' => t('Forum'),
+  );
+  return $prefixes;
+}
+
+/**
+ * Returns the configured source table prefix (e.g. 'wp_' or 'wpoa_').
+ *
+ * @return string
+ *   The table prefix.
+ */
+function entity_forum_importer_prefix() {
+  $prefix = config('entity_forum_importer.settings')->get('table_prefix');
+  return $prefix !== NULL && $prefix !== '' ? $prefix : 'wp_';
+}
+
+/**
+ * Form: bbPress import status overview and batch launcher.
+ */
+function entity_forum_importer_wpbb_import_form($form, &$form_state) {
+  module_load_include('inc', 'entity_forum_importer', 'entity_forum_importer.wpbb');
+
+  $form['intro'] = array(
+    '#markup' => '<p>' . t('Imports bbPress content into Entity Forum in dependency order (forums → topics → replies → threading → statistics). The import is idempotent: it can be re-run safely and will update previously imported items instead of duplicating them.') . '</p>',
+  );
+
+  // Prerequisite: the user migration provides author mapping.
+  $mapped_users = db_table_exists('field_data_field_wp_guid')
+    ? db_query("SELECT COUNT(*) FROM {field_data_field_wp_guid} WHERE entity_type = 'user'")->fetchField()
+    : 0;
+  if (!$mapped_users) {
+    $form['no_users'] = array(
+      '#markup' => '<div class="messages warning">' . t('No migrated users found (field_wp_guid is empty). Run the <a href="@url">User Migration</a> first, otherwise all imported content will be attributed to the fallback author (uid @uid).', array(
+        '@url' => url('admin/config/acuity/wpmc/users'),
+        '@uid' => config('entity_forum_importer.settings')->get('default_author_uid'),
+      )) . '</div>',
+    );
+  }
+
+  $connection = acuity_wpmc_get_database();
+  if (!$connection) {
+    $form['no_db'] = array(
+      '#markup' => '<div class="messages error">' . t('Could not connect to the WordPress database. Check the <a href="@url">Global DB Connection</a>.', array(
+        '@url' => url('admin/config/acuity/wpmc/connection'),
+      )) . '</div>',
+    );
+    return $form;
+  }
+
+  // Source vs imported summary.
+  try {
+    $counts = entity_forum_importer_wpbb_source_counts($connection);
+  }
+  catch (Exception $e) {
+    $form['bad_source'] = array(
+      '#markup' => '<div class="messages error">' . t('Source query failed (check the table prefix "%prefix" in Settings): @message', array(
+        '%prefix' => entity_forum_importer_prefix(),
+        '@message' => $e->getMessage(),
+      )) . '</div>',
+    );
+    return $form;
+  }
+
+  $rows = array();
+  foreach (array(
+    'entity_forum_forum' => t('Forums'),
+    'entity_forum_topic' => t('Topics'),
+    'entity_forum_reply' => t('Replies'),
+    'file' => t('Attachments'),
+  ) as $entity_type => $label) {
+    $imported = db_query('SELECT COUNT(*) FROM {entity_forum_migrate_map} WHERE entity_type = :type', array(':type' => $entity_type))->fetchField();
+    $rows[] = array($label, $counts[$entity_type], $imported);
+  }
+  $form['summary'] = array(
+    '#markup' => theme('table', array(
+      'header' => array(t('Content'), t('In WordPress source'), t('Imported')),
+      'rows' => $rows,
+    )),
+  );
+
+  $form['actions']['#type'] = 'actions';
+  $form['actions']['run'] = array(
+    '#type' => 'submit',
+    '#value' => t('Run BBForum Migration'),
+    '#attributes' => array('class' => array('button-primary')),
+  );
+
+  return $form;
+}
+
+/**
+ * Submit handler for entity_forum_importer_wpbb_import_form(): launches the batch.
+ */
+function entity_forum_importer_wpbb_import_form_submit($form, &$form_state) {
+  $connection = acuity_wpmc_get_database();
+  if (!$connection) {
+    backdrop_set_message(t('Could not connect to the WordPress database.'), 'error');
+    return;
+  }
+
+  module_load_include('inc', 'entity_forum_importer', 'entity_forum_importer.wpbb');
+  $counts = entity_forum_importer_wpbb_source_counts($connection);
+  $batch_size = (int) config('entity_forum_importer.settings')->get('batch_size');
+  if ($batch_size < 1) {
+    $batch_size = 200;
+  }
+
+  $batch = array(
+    'title' => t('Migrating bbPress content'),
+    'operations' => array(
+      array('entity_forum_importer_wpbb_batch_forums', array()),
+      array('entity_forum_importer_wpbb_batch_topics', array($counts['entity_forum_topic'], $batch_size)),
+      array('entity_forum_importer_wpbb_batch_replies', array($counts['entity_forum_reply'], $batch_size)),
+      array('entity_forum_importer_wpbb_batch_threading', array()),
+      array('entity_forum_importer_wpbb_batch_attachments', array(50)),
+      array('entity_forum_importer_wpbb_batch_avatars', array(25)),
+      array('entity_forum_importer_wpbb_batch_rewrite', array()),
+      array('entity_forum_importer_wpbb_batch_stats', array($batch_size)),
+    ),
+    'finished' => 'entity_forum_importer_wpbb_batch_finished',
+    'file' => backdrop_get_path('module', 'entity_forum_importer') . '/entity_forum_importer.wpbb.inc',
+  );
+  batch_set($batch);
+}
+
+/**
+ * Form: importer settings.
+ */
+function entity_forum_importer_settings_form($form, &$form_state) {
+  $config = config('entity_forum_importer.settings');
+  $form['#config'] = 'entity_forum_importer.settings';
+
+  $form['table_prefix'] = array(
+    '#type' => 'textfield',
+    '#title' => t('Source table prefix'),
+    '#description' => t('WordPress table prefix in the source database, e.g. wp_ or wpoa_.'),
+    '#default_value' => entity_forum_importer_prefix(),
+    '#required' => TRUE,
+  );
+  $form['batch_size'] = array(
+    '#type' => 'number',
+    '#title' => t('Batch size'),
+    '#description' => t('Number of topics/replies to process per batch step.'),
+    '#default_value' => $config->get('batch_size') ? $config->get('batch_size') : 200,
+    '#min' => 10,
+    '#required' => TRUE,
+  );
+  $form['default_author_uid'] = array(
+    '#type' => 'number',
+    '#title' => t('Fallback author uid'),
+    '#description' => t('Backdrop user ID used when a WordPress author has not been migrated (no field_wp_guid match). Use 0 to show such posts as "No longer a member".'),
+    '#default_value' => $config->get('default_author_uid') !== NULL ? $config->get('default_author_uid') : 0,
+    '#min' => 0,
+    '#required' => TRUE,
+  );
+
+  $format_options = array();
+  foreach (filter_formats() as $format) {
+    $format_options[$format->format] = $format->name;
+  }
+  $form['text_format'] = array(
+    '#type' => 'select',
+    '#title' => t('Text format for imported content'),
+    '#description' => t('Applied to imported topic and reply bodies. bbPress stores lightly-marked-up HTML, so a filtered format with the line-break converter is recommended.'),
+    '#options' => $format_options,
+    '#default_value' => $config->get('text_format') ? $config->get('text_format') : filter_default_format(),
+  );
+
+  $form['attachments'] = array(
+    '#type' => 'fieldset',
+    '#title' => t('Attachments'),
+    '#description' => t('Both settings are needed for the attachment and inline-image steps; when empty those steps are skipped.'),
+  );
+  $form['attachments']['uploads_dir'] = array(
+    '#type' => 'textfield',
+    '#title' => t('Source uploads directory'),
+    '#description' => t('Local filesystem path to the WordPress wp-content/uploads directory. Attachment files are copied from here into the Backdrop files directory.'),
+    '#default_value' => (string) $config->get('uploads_dir'),
+    '#maxlength' => 255,
+  );
+  $form['attachments']['old_base_url'] = array(
+    '#type' => 'textfield',
+    '#title' => t('Old site base URL'),
+    '#description' => t('Public base URL of the live WordPress site as used inside post content, e.g. https://www.tr3oc.com. Links to its wp-content/uploads are copied locally and rewritten; http/https and www/non-www variants are matched automatically.'),
+    '#default_value' => (string) $config->get('old_base_url'),
+    '#maxlength' => 255,
+  );
+
+  return system_settings_form($form);
+}
+
+/**
+ * Validation for entity_forum_importer_settings_form().
+ */
+function entity_forum_importer_settings_form_validate($form, &$form_state) {
+  $dir = trim($form_state['values']['uploads_dir']);
+  if ($dir !== '' && !is_dir($dir)) {
+    form_set_error('uploads_dir', t('The uploads directory %dir does not exist.', array('%dir' => $dir)));
+  }
+  $url = trim($form_state['values']['old_base_url']);
+  if ($url !== '' && !parse_url($url, PHP_URL_HOST)) {
+    form_set_error('old_base_url', t('The old site base URL must be a full URL including scheme, e.g. https://www.example.com.'));
+  }
+}
+
+/**
+ * Looks up an imported entity ID in the migrate map.
+ *
+ * @param string $entity_type
+ *   Entity Forum entity type (entity_forum_forum, entity_forum_topic, entity_forum_reply).
+ * @param int $wp_id
+ *   Legacy WordPress post ID.
+ *
+ * @return int|false
+ *   The Backdrop entity ID, or FALSE if not yet imported.
+ */
+function entity_forum_importer_map_get($entity_type, $wp_id) {
+  return db_query('SELECT backdrop_id FROM {entity_forum_migrate_map} WHERE entity_type = :type AND wp_id = :wp_id', array(
+    ':type' => $entity_type,
+    ':wp_id' => $wp_id,
+  ))->fetchField();
+}
+
+/**
+ * Records (or refreshes) a migrate-map row.
+ *
+ * @param string $entity_type
+ *   Entity Forum entity type.
+ * @param int $wp_id
+ *   Legacy WordPress post ID.
+ * @param int $backdrop_id
+ *   The imported entity ID.
+ */
+function entity_forum_importer_map_set($entity_type, $wp_id, $backdrop_id) {
+  db_merge('entity_forum_migrate_map')
+    ->key(array('entity_type' => $entity_type, 'wp_id' => $wp_id))
+    ->fields(array('backdrop_id' => $backdrop_id, 'migrated' => REQUEST_TIME))
+    ->execute();
+}
+
+/**
+ * Maps a WordPress author ID to a Backdrop uid via field_wp_guid.
+ *
+ * Results are statically cached for the duration of the batch step. Falls
+ * back to the configured default author when no migrated user matches.
+ *
+ * @param int $wp_author_id
+ *   The {wp_users}.ID from the source.
+ *
+ * @return int
+ *   A Backdrop user ID.
+ */
+function entity_forum_importer_uid_from_wp($wp_author_id) {
+  $cache = &backdrop_static(__FUNCTION__, array());
+  $wp_author_id = (int) $wp_author_id;
+  if (!isset($cache[$wp_author_id])) {
+    $uid = FALSE;
+    if ($wp_author_id > 0 && db_table_exists('field_data_field_wp_guid')) {
+      $uid = db_query("SELECT entity_id FROM {field_data_field_wp_guid} WHERE entity_type = 'user' AND field_wp_guid_value = :guid", array(
+        ':guid' => $wp_author_id,
+      ))->fetchField();
+    }
+    if (!$uid) {
+      // Fallback for authors deleted from WordPress before migration.
+      // uid 0 renders as "No longer a member" in entity_forum bylines.
+      $uid = (int) config('entity_forum_importer.settings')->get('default_author_uid');
+      if ($uid < 0) {
+        $uid = 0;
+      }
+    }
+    $cache[$wp_author_id] = (int) $uid;
+  }
+  return $cache[$wp_author_id];
+}
+
+/**
+ * Returns the author_name snapshot for a mapped Backdrop uid.
+ *
+ * Migration fidelity lives here, not in entity_forum (which is kept free
+ * of WordPress-specific fields): if the migrated account carries a WP
+ * display name (field_display_name from acuity_wpuser) and the member has
+ * not chosen a forum posting name yet, the WP display name is seeded as
+ * their posting name — one-time, never overwriting a member's own choice.
+ * The snapshot then comes from entity_forum's generic display chain
+ * (posting name → account name). Empty for the fallback uid so
+ * unattributable posts render as "No longer a member".
+ *
+ * @param int $uid
+ *   A Backdrop user ID as returned by entity_forum_importer_uid_from_wp().
+ *
+ * @return string
+ *   The display name snapshot, or '' when unknown.
+ */
+function entity_forum_importer_author_name_for_uid($uid) {
+  $cache = &backdrop_static(__FUNCTION__, array());
+  $uid = (int) $uid;
+  if (!isset($cache[$uid])) {
+    $name = '';
+    if ($uid > 0 && ($account = user_load($uid))) {
+      // Seed the posting name from the WP display name, once.
+      if (empty($account->data['entity_forum_posting_name'])
+        && !empty($account->field_display_name[LANGUAGE_NONE][0]['value'])) {
+        $data = $account->data;
+        $data['entity_forum_posting_name'] = $account->field_display_name[LANGUAGE_NONE][0]['value'];
+        db_update('users')
+          ->fields(array('data' => serialize($data)))
+          ->condition('uid', $uid)
+          ->execute();
+        entity_get_controller('user')->resetCache(array($uid));
+        $account = user_load($uid);
+      }
+      $name = entity_forum_user_display_name($account);
+    }
+    $cache[$uid] = $name;
+  }
+  return $cache[$uid];
+}
+
+/**
+ * Converts a WordPress datetime pair to a Unix timestamp.
+ *
+ * Prefers the GMT value; falls back to the local value, then to now.
+ * WordPress uses '0000-00-00 00:00:00' for unset dates.
+ *
+ * @param string $gmt
+ *   The post_date_gmt / post_modified_gmt value.
+ * @param string $local
+ *   The post_date / post_modified value.
+ *
+ * @return int
+ *   Unix timestamp.
+ */
+function entity_forum_importer_timestamp($gmt, $local) {
+  if (!empty($gmt) && strpos($gmt, '0000-00-00') !== 0) {
+    return (int) strtotime($gmt . ' UTC');
+  }
+  if (!empty($local) && strpos($local, '0000-00-00') !== 0) {
+    return (int) strtotime($local);
+  }
+  return REQUEST_TIME;
+}
