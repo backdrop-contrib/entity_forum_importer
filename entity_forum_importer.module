@@ -256,7 +256,72 @@ function entity_forum_importer_settings_form($form, &$form_state) {
     '#maxlength' => 255,
   );
 
+  // Attachments land in ordinary fields the site owns, so the module never
+  // decides what an attachment IS — an image field keeps image styles and
+  // thumbnails working; the file field takes everything they reject. Which
+  // file goes where is settled by each field's own allowed extensions, not by
+  // a mime list in here.
+  $field_options = entity_forum_importer_attachment_field_options();
+  $empty = array('' => t('- None -'));
+  $form['attachments']['image_field'] = array(
+    '#type' => 'select',
+    '#title' => t('Image field'),
+    '#options' => $empty + $field_options['image'],
+    '#default_value' => (string) $config->get('image_field'),
+    '#description' => t('Image field on the topic and reply types to import images into.'),
+  );
+  $form['attachments']['file_field'] = array(
+    '#type' => 'select',
+    '#title' => t('File field'),
+    '#options' => $empty + $field_options['file'],
+    '#default_value' => (string) $config->get('file_field'),
+    '#description' => t('File field for attachments the image field will not take — this source has PDFs, Word/Excel documents, videos and HEIC photos alongside the JPEGs. Without it, those are reported and skipped.'),
+  );
+  if (!$field_options['image'] && !$field_options['file']) {
+    $form['attachments']['none'] = array(
+      '#markup' => '<div class="messages warning">' . t('No file or image fields are attached to the Entity Forum topic and reply types yet, so attachments cannot be imported. Add a multi-value field to each of <a href="@types">the topic types</a> (and its Replies tab) first.', array(
+        '@types' => url('admin/structure/entity-forum/topic-types'),
+      )) . '</div>',
+    );
+  }
+
   return system_settings_form($form);
+}
+
+/**
+ * Lists the file and image fields available to receive attachments.
+ *
+ * Only fields instanced on BOTH a topic type and its replies are offered: an
+ * attachment can hang off either, so a field present on one but not the other
+ * would import half the source and report the rest as errors.
+ *
+ * @return array
+ *   Keys 'image' and 'file', each an options array of field name => label.
+ */
+function entity_forum_importer_attachment_field_options() {
+  $options = array('image' => array(), 'file' => array());
+  $instances = field_info_instances();
+  $topic_fields = isset($instances['entity_forum_topic']) ? $instances['entity_forum_topic'] : array();
+  $reply_fields = isset($instances['entity_forum_reply']) ? $instances['entity_forum_reply'] : array();
+
+  foreach ($topic_fields as $bundle => $bundle_instances) {
+    foreach ($bundle_instances as $field_name => $instance) {
+      $field = field_info_field($field_name);
+      if (!$field || !isset($options[$field['type']])) {
+        continue;
+      }
+      // Present on the replies of the same topic type? Reply bundles ARE the
+      // topic types, so the bundle key is the same on both sides.
+      if (!isset($reply_fields[$bundle][$field_name])) {
+        continue;
+      }
+      $options[$field['type']][$field_name] = t('@label (@name)', array(
+        '@label' => $instance['label'],
+        '@name' => $field_name,
+      ));
+    }
+  }
+  return $options;
 }
 
 /**

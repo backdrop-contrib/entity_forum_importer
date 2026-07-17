@@ -300,11 +300,20 @@ function entity_forum_importer_wpbb_batch_threading(&$context) {
  *
  * bbPress attachments are WP 'attachment' posts parented to a topic or
  * reply, with the file path (relative to wp-content/uploads) in the
- * _wp_attached_file meta. Files are copied from the configured local
- * uploads directory into public://forum-attachments/, saved as managed
- * File entities, and linked to their topic/reply via file_usage (which is
- * how entity_forum renders them). Idempotent via the migrate map
- * (entity_type 'file', keyed by the WP attachment post ID).
+ * _wp_attached_file meta. Files are copied from the configured local uploads
+ * directory into forum-attachments/, saved as managed File entities, and
+ * appended to the post's configured image or file FIELD.
+ *
+ * They go into a field, not a bare {file_usage} row, for two reasons: an
+ * imported attachment stays editable afterwards (a bare usage row has no
+ * widget, so whatever the import wrote was frozen onto the post forever), and
+ * entity_forum keeps no attachment mechanism of its own — the site decides
+ * what an attachment is, and this module fills in what the site already
+ * declared. Which field each file lands in follows the fields' own allowed
+ * extensions; see entity_forum_importer_wpbb_attachment_field().
+ *
+ * Idempotent via the migrate map (entity_type 'file', keyed by the WP
+ * attachment post ID) plus a duplicate check on the field itself.
  *
  * @param int $limit
  *   Attachments per batch step.
@@ -314,6 +323,10 @@ function entity_forum_importer_wpbb_batch_attachments($limit, &$context) {
   $uploads_dir = rtrim((string) $config->get('uploads_dir'), '/\\');
   if ($uploads_dir === '' || !is_dir($uploads_dir)) {
     $context['results']['errors'][] = 'Attachments: source uploads directory not configured or not found — step skipped.';
+    return;
+  }
+  if ((string) $config->get('image_field') === '' && (string) $config->get('file_field') === '') {
+    $context['results']['errors'][] = 'Attachments: no image or file field configured to import into — step skipped. Attach a file or image field to the topic and reply types, then set it on the importer settings form.';
     return;
   }
 
@@ -363,10 +376,23 @@ function entity_forum_importer_wpbb_batch_attachments($limit, &$context) {
       continue;
     }
 
+    // Which field takes this file is the site's decision, made by its fields'
+    // allowed extensions — resolve it BEFORE copying anything, so a file with
+    // nowhere to go is reported rather than left orphaned on disk.
+    $bundle = entity_forum_importer_wpbb_post_bundle($parent_entity_type, $parent_id);
+    $field_name = entity_forum_importer_wpbb_attachment_field($row->attached_file, $parent_entity_type, $bundle);
+    if (!$field_name) {
+      $context['results']['attachments_unroutable'] = (isset($context['results']['attachments_unroutable']) ? $context['results']['attachments_unroutable'] : 0) + 1;
+      $context['results']['errors'][] = "Attachment {$row->ID}: no configured field on {$parent_entity_type}/{$bundle} accepts ." . backdrop_strtolower(pathinfo($row->attached_file, PATHINFO_EXTENSION)) . " ({$row->post_mime_type}); skipped.";
+      continue;
+    }
+
     // Deterministic, collision-free destination: keep the Y/m structure,
-    // prefix the basename with the WP attachment ID. Private-forum posts
-    // get private:// so entity_forum_file_download() gates the file;
-    // everything else stays public:// (served directly).
+    // prefix the basename with the WP attachment ID. Private-forum posts get
+    // private:// so entity_forum_file_download() gates the file; everything
+    // else stays public:// (served directly). Chosen up front rather than
+    // left to the post-save re-scheme, which would otherwise copy every
+    // private forum's file into public:// and immediately move it again.
     $subdir = dirname($row->attached_file);
     $forum_id = entity_forum_post_forum_id($parent_entity_type, $parent_id);
     $scheme = ($forum_id && file_stream_wrapper_valid_scheme('private')
@@ -390,7 +416,10 @@ function entity_forum_importer_wpbb_batch_attachments($limit, &$context) {
       entity_forum_importer_map_set('file', $row->ID, $file->fid);
     }
 
-    entity_forum_importer_wpbb_add_usage($file, $parent_entity_type, $parent_id);
+    if (!entity_forum_importer_wpbb_attach_file($file, $parent_entity_type, $parent_id, $field_name)) {
+      $context['results']['errors'][] = "Attachment {$row->ID}: parent {$parent_entity_type} {$parent_id} could not be loaded; skipped.";
+      continue;
+    }
     $context['results']['attachments'] = (isset($context['results']['attachments']) ? $context['results']['attachments'] : 0) + 1;
   }
 
@@ -681,17 +710,30 @@ function entity_forum_importer_wpbb_fetch_file($url, $destination, array $values
 }
 
 /**
- * Registers a file usage against a forum entity, exactly once.
+ * Registers a file usage for a file referenced from inside post content.
  *
- * file_usage_add() increments a counter on every call, so idempotent
- * re-runs must check for an existing usage row first.
+ * Inline images are NOT attachments and deliberately do not go in a field:
+ * their URL is baked into the post body as text, so the body is the reference.
+ * This row exists only to mark the file as in use, so nothing garbage-collects
+ * a file a post is displaying.
+ *
+ * It is written under this module's own name, never 'file', and that matters:
+ * entity_forum re-schemes 'file' usages when a forum's privacy changes, which
+ * is safe for a field (the formatter resolves the URI at render time) and
+ * ruinous for an inline image (the URL is already written into the text and
+ * would then point at nothing). Keeping these rows out of that set is what
+ * stops a privacy change from silently breaking every inline image in the
+ * forum.
+ *
+ * file_usage_add() increments a counter on every call, so idempotent re-runs
+ * must check for an existing row first.
  *
  * @param File $file
  *   The managed file.
  * @param string $entity_type
  *   entity_forum_topic or entity_forum_reply.
  * @param int $entity_id
- *   The entity ID the file belongs to.
+ *   The entity ID whose content references the file.
  */
 function entity_forum_importer_wpbb_add_usage($file, $entity_type, $entity_id) {
   $exists = db_query('SELECT 1 FROM {file_usage} WHERE fid = :fid AND module = :module AND type = :type AND id = :id', array(
@@ -703,6 +745,121 @@ function entity_forum_importer_wpbb_add_usage($file, $entity_type, $entity_id) {
   if (!$exists) {
     file_usage_add($file, 'entity_forum', $entity_type, $entity_id);
   }
+}
+
+/**
+ * Returns a forum post's bundle (its topic type).
+ *
+ * The bundle decides which field instances exist on the post, so attachment
+ * routing needs it. Read from the row rather than the loaded entity: this runs
+ * once per attachment and the entity is loaded again to save it anyway.
+ *
+ * @param string $entity_type
+ *   entity_forum_topic or entity_forum_reply.
+ * @param int $id
+ *   The post's entity ID.
+ *
+ * @return string
+ *   The bundle name, or '' if the post is gone.
+ */
+function entity_forum_importer_wpbb_post_bundle($entity_type, $id) {
+  $table = $entity_type === 'entity_forum_topic' ? 'entity_forum_topic' : 'entity_forum_reply';
+  $key = $entity_type === 'entity_forum_topic' ? 'topic_id' : 'reply_id';
+  return (string) db_query("SELECT type FROM {" . $table . "} WHERE {$key} = :id", array(':id' => $id))->fetchField();
+}
+
+/**
+ * Chooses the field an attachment belongs in, by the site's own field config.
+ *
+ * **Routing is decided by each field's allowed extensions, not by a mime list
+ * in this module.** The site owns its fields; if a sitedev adds "heic" to
+ * their image field, HEICs go there, and if they do not, they land in the file
+ * field. Nothing here needs to know or care. The image field wins ties, since
+ * it is the one that can carry image styles.
+ *
+ * @param string $filename
+ *   The source filename, for its extension.
+ * @param string $entity_type
+ *   entity_forum_topic or entity_forum_reply.
+ * @param string $bundle
+ *   The post's bundle (a topic type).
+ *
+ * @return string|false
+ *   The field name to import into, or FALSE when no configured field accepts
+ *   this kind of file.
+ */
+function entity_forum_importer_wpbb_attachment_field($filename, $entity_type, $bundle) {
+  $config = config('entity_forum_importer.settings');
+  $extension = backdrop_strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+
+  foreach (array('image_field', 'file_field') as $setting) {
+    $field_name = (string) $config->get($setting);
+    if ($field_name === '') {
+      continue;
+    }
+    $instance = field_info_instance($entity_type, $field_name, $bundle);
+    if (!$instance) {
+      continue;
+    }
+    $allowed = isset($instance['settings']['file_extensions'])
+      ? preg_split('/\s+/', backdrop_strtolower(trim($instance['settings']['file_extensions'])), -1, PREG_SPLIT_NO_EMPTY)
+      : array();
+    if ($allowed && in_array($extension, $allowed, TRUE)) {
+      return $field_name;
+    }
+  }
+  return FALSE;
+}
+
+/**
+ * Appends an imported file to a post's attachment field, exactly once.
+ *
+ * Writes the file as an ordinary field value rather than a bare {file_usage}
+ * row, so an imported attachment is editable afterwards — the widget shows it,
+ * the member can remove or replace it, and core keeps file_usage in step. The
+ * old bare-usage import had no UI at all: whatever it wrote was frozen onto
+ * the post forever.
+ *
+ * Saving the post is also what puts the file in the right scheme — the private
+ * forums' files are moved by entity_forum_rescheme_post_files() on save.
+ *
+ * @param File $file
+ *   The managed file.
+ * @param string $entity_type
+ *   entity_forum_topic or entity_forum_reply.
+ * @param int $entity_id
+ *   The post's entity ID.
+ * @param string $field_name
+ *   The field to append to.
+ *
+ * @return bool
+ *   TRUE when attached (or already present), FALSE when the post vanished.
+ */
+function entity_forum_importer_wpbb_attach_file($file, $entity_type, $entity_id, $field_name) {
+  $entity = entity_load($entity_type, $entity_id);
+  if (!$entity) {
+    return FALSE;
+  }
+  $items = isset($entity->{$field_name}[LANGUAGE_NONE]) ? $entity->{$field_name}[LANGUAGE_NONE] : array();
+
+  // Idempotent: a re-run must not stack a second copy on the post.
+  foreach ($items as $item) {
+    if (isset($item['fid']) && (int) $item['fid'] === (int) $file->fid) {
+      return TRUE;
+    }
+  }
+
+  $field = field_info_field($field_name);
+  $value = array('fid' => $file->fid, 'display' => 1, 'description' => '');
+  if ($field['type'] === 'image') {
+    // Alt text is required by some formatters and absent from the source;
+    // the filename is the only thing bbPress knew about the picture.
+    $value += array('alt' => $file->filename, 'title' => '');
+  }
+  $items[] = $value;
+  $entity->{$field_name}[LANGUAGE_NONE] = $items;
+  $entity->save();
+  return TRUE;
 }
 
 /**
