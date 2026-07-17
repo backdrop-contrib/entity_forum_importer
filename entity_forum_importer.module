@@ -22,6 +22,16 @@
  */
 
 /**
+ * Cap on the detail lines kept in the missing-files report.
+ *
+ * The authoritative counts and the full per-file watchdog log are unaffected;
+ * past this many missing files the source or settings are wrong (not a report to
+ * read line by line), so the detailed list stops here to bound the batch context
+ * and the {state} row.
+ */
+define('ENTITY_FORUM_IMPORTER_MISSING_REPORT_CAP', 500);
+
+/**
  * Implements hook_menu().
  */
 function entity_forum_importer_menu() {
@@ -39,6 +49,21 @@ function entity_forum_importer_menu() {
     'title' => 'Import',
     'type' => MENU_DEFAULT_LOCAL_TASK,
     'weight' => -10,
+  );
+  $items['admin/config/acuity/wpmc/bbforum/report'] = array(
+    'title' => 'Missing files',
+    'page callback' => 'entity_forum_importer_wpbb_missing_report',
+    'access arguments' => array('administer site configuration'),
+    'file' => 'entity_forum_importer.wpbb.inc',
+    'type' => MENU_LOCAL_TASK,
+    'weight' => 5,
+  );
+  $items['admin/config/acuity/wpmc/bbforum/report/download'] = array(
+    'title' => 'Download missing files',
+    'page callback' => 'entity_forum_importer_wpbb_missing_report_download',
+    'access arguments' => array('administer site configuration'),
+    'file' => 'entity_forum_importer.wpbb.inc',
+    'type' => MENU_CALLBACK,
   );
   $items['admin/config/acuity/wpmc/bbforum/settings'] = array(
     'title' => 'Settings',
