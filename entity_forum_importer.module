@@ -14,6 +14,11 @@
  * forums -> topics -> replies -> reply threading -> topic statistics.
  * Every imported post is recorded in entity_forum's {entity_forum_migrate_map},
  * which makes re-runs idempotent (existing entities are updated in place).
+ * Rows are keyed (entity_type, source_id) — a site migrates FROM one forum
+ * system, so the map does not carry a source column. An importer that reads two
+ * ID spaces (this one reads {wp_posts} for content and, via its own markers,
+ * files and avatars) separates them with the entity_type "kind", not with a
+ * source key.
  */
 
 /**
@@ -339,20 +344,24 @@ function entity_forum_importer_settings_form_validate($form, &$form_state) {
 }
 
 /**
- * Looks up an imported entity ID in the migrate map.
+ * Looks up an already-imported entity ID in the migrate map.
  *
  * @param string $entity_type
- *   Entity Forum entity type (entity_forum_forum, entity_forum_topic, entity_forum_reply).
- * @param int $wp_id
- *   Legacy WordPress post ID.
+ *   What the row maps to: usually an Entity Forum entity type, but an importer
+ *   may use its own marker (e.g. 'file', 'user_avatar') for one-time work.
+ *   **This is what separates ID spaces** — a converter reading a second one
+ *   (page comments alongside forum replies, say) gives it its own marker, so
+ *   the two cannot collide on the same numeric ID.
+ * @param int $source_id
+ *   The record's ID in the source system.
  *
  * @return int|false
- *   The Backdrop entity ID, or FALSE if not yet imported.
+ *   The imported entity ID, or FALSE if not yet imported.
  */
-function entity_forum_importer_map_get($entity_type, $wp_id) {
-  return db_query('SELECT backdrop_id FROM {entity_forum_migrate_map} WHERE entity_type = :type AND wp_id = :wp_id', array(
+function entity_forum_importer_map_get($entity_type, $source_id) {
+  return db_query('SELECT backdrop_id FROM {entity_forum_migrate_map} WHERE entity_type = :type AND source_id = :source_id', array(
     ':type' => $entity_type,
-    ':wp_id' => $wp_id,
+    ':source_id' => $source_id,
   ))->fetchField();
 }
 
@@ -360,15 +369,15 @@ function entity_forum_importer_map_get($entity_type, $wp_id) {
  * Records (or refreshes) a migrate-map row.
  *
  * @param string $entity_type
- *   Entity Forum entity type.
- * @param int $wp_id
- *   Legacy WordPress post ID.
+ *   What the row maps to (see entity_forum_importer_map_get()).
+ * @param int $source_id
+ *   The record's ID in the source system.
  * @param int $backdrop_id
  *   The imported entity ID.
  */
-function entity_forum_importer_map_set($entity_type, $wp_id, $backdrop_id) {
+function entity_forum_importer_map_set($entity_type, $source_id, $backdrop_id) {
   db_merge('entity_forum_migrate_map')
-    ->key(array('entity_type' => $entity_type, 'wp_id' => $wp_id))
+    ->key(array('entity_type' => $entity_type, 'source_id' => $source_id))
     ->fields(array('backdrop_id' => $backdrop_id, 'migrated' => REQUEST_TIME))
     ->execute();
 }
