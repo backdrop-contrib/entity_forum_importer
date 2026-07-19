@@ -122,6 +122,8 @@ are skipped; pending posts import as unpublished. When it finishes it reports
 anything that needs your attention, skipped extensions to add, the largest file
 size to allow, and any missing source files, with links to act on each.
 
+
+**This is a Beta release for deployment testing.**
 ---
 
 ## Limitations
