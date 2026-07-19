@@ -34,7 +34,7 @@ function entity_forum_importer_wpbb_source_counts($connection) {
 }
 
 /**
- * Batch operation: import forums (single pass — forums are few).
+ * Batch operation: import forums (single pass, forums are few).
  *
  * Creates/updates all forum entities first, then resolves parent forum
  * references in a second pass so parents do not need to be imported before
@@ -270,7 +270,7 @@ function entity_forum_importer_wpbb_batch_replies($total, $limit, &$context) {
  * Batch operation: resolve reply-to-reply threading (single pass).
  *
  * Translates each _bbp_reply_to postmeta through the migrate map and sets
- * reply_to_id directly (no entity save needed — no other field changes).
+ * reply_to_id directly (no entity save needed, no other field changes).
  */
 function entity_forum_importer_wpbb_batch_threading(&$context) {
   $wp = acuity_wpmc_get_database();
@@ -315,7 +315,7 @@ function entity_forum_importer_wpbb_batch_threading(&$context) {
  * They go into a field, not a bare {file_usage} row, for two reasons: an
  * imported attachment stays editable afterwards (a bare usage row has no
  * widget, so whatever the import wrote was frozen onto the post forever), and
- * entity_forum keeps no attachment mechanism of its own — the site decides
+ * entity_forum keeps no attachment mechanism of its own, the site decides
  * what an attachment is, and this module fills in what the site already
  * declared. Which field each file lands in follows the fields' own allowed
  * extensions; see entity_forum_importer_wpbb_attachment_field().
@@ -330,11 +330,11 @@ function entity_forum_importer_wpbb_batch_attachments($limit, &$context) {
   $config = config('entity_forum_importer.settings');
   $uploads_dir = rtrim((string) $config->get('uploads_dir'), '/\\');
   if ($uploads_dir === '' || !is_dir($uploads_dir)) {
-    $context['results']['errors'][] = 'Attachments: source uploads directory not configured or not found — step skipped.';
+    $context['results']['errors'][] = 'Attachments: source uploads directory not configured or not found - step skipped.';
     return;
   }
   if ((string) $config->get('image_field') === '' && (string) $config->get('file_field') === '') {
-    $context['results']['errors'][] = 'Attachments: no image or file field configured to import into — step skipped. Attach a file or image field to the topic and reply types, then set it on the importer settings form.';
+    $context['results']['errors'][] = 'Attachments: no image or file field configured to import into - step skipped. Attach a file or image field to the topic and reply types, then set it on the importer settings form.';
     return;
   }
 
@@ -396,7 +396,7 @@ function entity_forum_importer_wpbb_batch_attachments($limit, &$context) {
     }
 
     // Which field takes this file is the site's decision, made by its fields'
-    // allowed extensions — resolve it BEFORE copying anything, so a file with
+    // allowed extensions, resolve it BEFORE copying anything, so a file with
     // nowhere to go is reported rather than left orphaned on disk.
     $bundle = entity_forum_importer_wpbb_post_bundle($parent_entity_type, $parent_id);
     $field_name = entity_forum_importer_wpbb_attachment_field($row->attached_file, $parent_entity_type, $bundle);
@@ -404,7 +404,7 @@ function entity_forum_importer_wpbb_batch_attachments($limit, &$context) {
       // Aggregate the skipped file's extension so the finish message can tell
       // the site owner exactly which extensions to add, and to WHICH field.
       // Bucket by mime: image/* belongs on the image field, everything else on
-      // the file field — EXCEPT HEIC/HEIF, which are image mimes Backdrop's
+      // the file field, EXCEPT HEIC/HEIF, which are image mimes Backdrop's
       // default (GD) toolkit cannot decode, so they go on the file field where
       // they at least import and download. The import is idempotent, so after
       // widening the field they re-run and only the missed files are copied.
@@ -472,11 +472,11 @@ function entity_forum_importer_wpbb_batch_attachments($limit, &$context) {
  *
  * Policy: only migrated members (field_wp_guid) get one; a member's own
  * uploaded picture is never overwritten; and re-runs skip already-imported
- * avatars via the migrate map ('user_avatar' key) — so it stays a one-time
+ * avatars via the migrate map ('user_avatar' key), so it stays a one-time
  * seed even if a member later changes or removes their picture.
  *
  * @param int $limit
- *   Members processed per batch step (kept modest — HTTP fetches are slow).
+ *   Members processed per batch step (kept modest, HTTP fetches are slow).
  */
 function entity_forum_importer_wpbb_batch_avatars($limit, &$context) {
   $importer_config = config('entity_forum_importer.settings');
@@ -514,7 +514,7 @@ function entity_forum_importer_wpbb_batch_avatars($limit, &$context) {
     }
 
     // Map the WordPress user to a migrated Backdrop account; skip members
-    // who were not migrated (no field_wp_guid) — they cannot own a picture.
+    // who were not migrated (no field_wp_guid), they cannot own a picture.
     $uid = db_table_exists('field_data_field_wp_guid')
       ? (int) db_query("SELECT entity_id FROM {field_data_field_wp_guid} WHERE entity_type = 'user' AND field_wp_guid_value = :guid", array(':guid' => $row->user_id))->fetchField()
       : 0;
@@ -581,12 +581,12 @@ function entity_forum_importer_wpbb_batch_rewrite(&$context) {
   $uploads_dir = rtrim((string) $config->get('uploads_dir'), '/\\');
   $old_base_url = trim((string) $config->get('old_base_url'));
   if ($uploads_dir === '' || !is_dir($uploads_dir) || $old_base_url === '') {
-    $context['results']['errors'][] = 'URL rewrite: uploads directory or old site base URL not configured — step skipped.';
+    $context['results']['errors'][] = 'URL rewrite: uploads directory or old site base URL not configured - step skipped.';
     return;
   }
   $host = parse_url($old_base_url, PHP_URL_HOST);
   if (!$host) {
-    $context['results']['errors'][] = 'URL rewrite: old site base URL is invalid — step skipped.';
+    $context['results']['errors'][] = 'URL rewrite: old site base URL is invalid - step skipped.';
     return;
   }
 
@@ -599,7 +599,7 @@ function entity_forum_importer_wpbb_batch_rewrite(&$context) {
     // The body is the entity_forum_body field now. Find posts whose stored
     // body references the old uploads path (querying the field storage table
     // directly, as this step already does for {file_managed}), then rewrite in
-    // place with field_attach_update() — no full entity save, so timestamps
+    // place with field_attach_update(), no full entity save, so timestamps
     // and the private-forum re-scheme are left untouched, exactly as the old
     // surgical db_update() on the content column did.
     $ids = db_query("SELECT entity_id FROM {field_data_entity_forum_body} WHERE entity_type = :et AND deleted = 0 AND entity_forum_body_value LIKE :like", array(
@@ -621,7 +621,7 @@ function entity_forum_importer_wpbb_batch_rewrite(&$context) {
         $relative = rawurldecode($matches[1]);
         $source = $uploads_dir . '/' . $relative;
         if (!file_exists($source)) {
-          // Log WHICH url is missing, not just a count — otherwise the finish
+          // Log WHICH url is missing, not just a count, otherwise the finish
           // message's "see warnings" points at nothing. Left as a live URL to
           // the old site (its file is content, baked into the body text).
           $context['results']['rewrite_missing'] = (isset($context['results']['rewrite_missing']) ? $context['results']['rewrite_missing'] : 0) + 1;
@@ -715,7 +715,7 @@ function entity_forum_importer_wpbb_save_file($source, $destination, array $valu
 /**
  * Fetches a remote file over HTTP into a managed, permanent File entity.
  *
- * Used when the source file is not in the local uploads directory — most
+ * Used when the source file is not in the local uploads directory, most
  * importantly a live import, where the uploads folder is not mounted
  * locally and the file must be pulled from the old site over the network.
  *
@@ -868,12 +868,12 @@ function entity_forum_importer_wpbb_attachment_field($filename, $entity_type, $b
  * Appends an imported file to a post's attachment field, exactly once.
  *
  * Writes the file as an ordinary field value rather than a bare {file_usage}
- * row, so an imported attachment is editable afterwards — the widget shows it,
+ * row, so an imported attachment is editable afterwards, the widget shows it,
  * the member can remove or replace it, and core keeps file_usage in step. The
  * old bare-usage import had no UI at all: whatever it wrote was frozen onto
  * the post forever.
  *
- * Saving the post is also what puts the file in the right scheme — the private
+ * Saving the post is also what puts the file in the right scheme, the private
  * forums' files are moved by entity_forum_rescheme_post_files() on save.
  *
  * @param File $file
@@ -1040,7 +1040,7 @@ function entity_forum_importer_wpbb_batch_finished($success, $results, $operatio
 
   // Actionable: which extensions were skipped for want of an allowed field,
   // split into the field they belong on and printed as a plain space-separated
-  // list — exactly the format a field's "Allowed file extensions" setting
+  // list, exactly the format a field's "Allowed file extensions" setting
   // wants, so it copy-pastes straight in. Shown whether or not the run fully
   // succeeded: the fix is the same, and the re-run only copies what was missed.
   if (!empty($results['unrouted_ext'])) {
@@ -1054,7 +1054,7 @@ function entity_forum_importer_wpbb_batch_finished($success, $results, $operatio
       $total += array_sum($results['unrouted_ext'][$kind]);
       $lines[] = '<li>' . $label . ': <code>' . check_plain(implode(' ', array_keys($results['unrouted_ext'][$kind]))) . '</code></li>';
     }
-    $message = t('@count attachment(s) were skipped because no configured field accepts their extension. Add the extension(s) below to the matching field on the topic type AND its replies, then re-run the import — files already imported are skipped, so only the missed ones are copied.', array(
+    $message = t('@count attachment(s) were skipped because no configured field accepts their extension. Add the extension(s) below to the matching field on the topic type AND its replies, then re-run the import - files already imported are skipped, so only the missed ones are copied.', array(
       '@count' => $total,
     ));
     // Explain why an image format is listed under the file field.
@@ -1065,11 +1065,11 @@ function entity_forum_importer_wpbb_batch_finished($success, $results, $operatio
   }
 
   // Size heads-up: the importer attaches via the API, which bypasses the field's
-  // max upload size — so oversized files import fine here, but a member editing
+  // max upload size, so oversized files import fine here, but a member editing
   // the post later would be blocked from re-saving unless the field (and PHP)
   // allow the size. Report the largest so the owner can set the limits.
   if (!empty($results['attachment_max_bytes'])) {
-    backdrop_set_message(t('The largest attachment in this import is @size (@name). Make sure your image and file fields\' <em>Maximum upload size</em> — and PHP\'s <code>upload_max_filesize</code> / <code>post_max_size</code> — allow at least this, or members will be blocked from re-saving these posts.', array(
+    backdrop_set_message(t('The largest attachment in this import is @size (@name). Make sure your image and file fields\' <em>Maximum upload size</em> - and PHP\'s <code>upload_max_filesize</code> / <code>post_max_size</code> - allow at least this, or members will be blocked from re-saving these posts.', array(
       '@size' => format_size($results['attachment_max_bytes']),
       '@name' => $results['attachment_max_name'],
     )) . ' ' . $fields_link, 'status');
@@ -1095,7 +1095,7 @@ function entity_forum_importer_wpbb_batch_finished($success, $results, $operatio
  * The detailed list is a convenience: the authoritative counts
  * (attachments_missing / rewrite_missing) and the full per-file watchdog log
  * are unaffected, so a pathological all-missing run (e.g. a wrong uploads_dir)
- * cannot bloat the batch context or the {state} row — it stops recording detail
+ * cannot bloat the batch context or the {state} row, it stops recording detail
  * past the cap and notes the overflow instead.
  *
  * @param array $context
@@ -1153,7 +1153,7 @@ function entity_forum_importer_wpbb_missing_report_download() {
   $report = state_get('entity_forum_importer_missing_files');
   $lines = !empty($report['lines']) ? $report['lines'] : array();
   $generated = !empty($report['time']) ? format_date($report['time'], 'custom', 'Y-m-d H:i') : t('never');
-  $text = 'Entity Forum importer — missing source files' . "\n"
+  $text = 'Entity Forum importer - missing source files' . "\n"
     . 'Generated: ' . $generated . "\n"
     . str_repeat('=', 60) . "\n\n"
     . implode("\n", $lines) . "\n";

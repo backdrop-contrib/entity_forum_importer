@@ -7,7 +7,7 @@
 /**
  * Implements hook_uninstall().
  *
- * Disposable module — leave nothing behind. Removes the settings config and the
+ * Disposable module, leave nothing behind. Removes the settings config and the
  * missing-files report. The report lives in Backdrop {state}, which has no TTL,
  * so without this it would persist forever after the module is gone.
  *
