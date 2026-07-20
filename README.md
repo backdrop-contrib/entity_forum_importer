@@ -11,10 +11,10 @@ only its own settings with it.
 
 **WordPress bbPress** is the implemented source today, via the
 [Acuity WP Migration Centre](https://github.com/backdrop-contrib) dashboard.
-The importer is built multi-source, each source lives in its own include —
+The importer is built multi-source, each source lives in its own include -
 with **Backdrop Forum**, **Forum NG** and **comments** converters planned.
 
-The bbPress source will later be split into its own sub-module — at which point
+The bbPress source will later be split into its own sub-module - at which point
 only that sub-module, not the importer itself, will depend on the WP Migration
 Centre. Until then, Entity Forum Importer requires it. (The planned Backdrop
 Forum and Forum NG converters read Backdrop's own database and won't need it.)
@@ -53,7 +53,7 @@ new or was previously missed, never a duplicate.
 - **Inline images handled correctly.** Images embedded in post text are copied
   local and their URLs rewritten to site-relative paths, kept distinct from
   field attachments (their URLs are part of the content and must not move).
-- **A persistent Missing-files report.** Source files that could not be found —
+- **A persistent Missing-files report.** Source files that could not be found -
   attachments and inline images alike, are collected into a durable "Missing
   files" tab (with a download-as-text link), each inline entry carrying the new
   post's URL so you can find and fix it. It survives the one-shot batch results
@@ -156,7 +156,7 @@ from real misses worth locating.
 
 ## Related Modules
 
-- **[Entity Forum](https://backdropcms.org/project/entity_forum)** (required) —
+- **[Entity Forum](https://backdropcms.org/project/entity_forum)** (required) -
   the forum system this importer fills. It provides the migrate map that makes
   imports idempotent.
 - **Acuity WP Migration Centre** (`acuity_wpmc`, required), WordPress source
