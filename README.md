@@ -14,6 +14,11 @@ only its own settings with it.
 The importer is built multi-source, each source lives in its own include —
 with **Backdrop Forum**, **Forum NG** and **comments** converters planned.
 
+The bbPress source will later be split into its own sub-module — at which point
+only that sub-module, not the importer itself, will depend on the WP Migration
+Centre. Until then, Entity Forum Importer requires it. (The planned Backdrop
+Forum and Forum NG converters read Backdrop's own database and won't need it.)
+
 ---
 
 ## Why a separate module
@@ -81,7 +86,7 @@ Install this module using the official Backdrop CMS instructions at
 https://docs.backdropcms.org/documentation/extend-with-modules
 
 Enable the module, then clear your system caches. The importer dashboard appears
-under the Acuity WP Migration Centre at `admin/config/acuity/wpmc/bbforum`.
+under the Acuity WP Migration Centre at `admin/config/acuity-wpmc/bbforum`.
 
 ---
 
@@ -102,7 +107,7 @@ to follow.
 3. **Run the user migration first** (`acuity_wpuser`), so forum posts can be
    attributed to their authors. The import form warns if it has not been run.
 
-**Settings** (`admin/config/acuity/wpmc/bbforum`):
+**Settings** (`admin/config/acuity-wpmc/bbforum`):
 
 - **Table prefix** - the source WordPress prefix (`wp_` by default).
 - **Batch size** - records processed per batch step.

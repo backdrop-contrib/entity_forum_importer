@@ -38,19 +38,19 @@ function entity_forum_importer_menu() {
   $items = array();
 
   // bbPress source: landing page reached from the WPMC dashboard.
-  $items['admin/config/acuity/wpmc/bbforum'] = array(
+  $items['admin/config/acuity-wpmc/bbforum'] = array(
     'title' => 'BBForum Content Migration',
     'page callback' => 'backdrop_get_form',
     'page arguments' => array('entity_forum_importer_wpbb_import_form'),
     'access arguments' => array('administer site configuration'),
     'type' => MENU_CALLBACK,
   );
-  $items['admin/config/acuity/wpmc/bbforum/import'] = array(
+  $items['admin/config/acuity-wpmc/bbforum/import'] = array(
     'title' => 'Import',
     'type' => MENU_DEFAULT_LOCAL_TASK,
     'weight' => -10,
   );
-  $items['admin/config/acuity/wpmc/bbforum/report'] = array(
+  $items['admin/config/acuity-wpmc/bbforum/report'] = array(
     'title' => 'Missing files',
     'page callback' => 'entity_forum_importer_wpbb_missing_report',
     'access arguments' => array('administer site configuration'),
@@ -58,14 +58,14 @@ function entity_forum_importer_menu() {
     'type' => MENU_LOCAL_TASK,
     'weight' => 5,
   );
-  $items['admin/config/acuity/wpmc/bbforum/report/download'] = array(
+  $items['admin/config/acuity-wpmc/bbforum/report/download'] = array(
     'title' => 'Download missing files',
     'page callback' => 'entity_forum_importer_wpbb_missing_report_download',
     'access arguments' => array('administer site configuration'),
     'file' => 'entity_forum_importer.wpbb.inc',
     'type' => MENU_CALLBACK,
   );
-  $items['admin/config/acuity/wpmc/bbforum/settings'] = array(
+  $items['admin/config/acuity-wpmc/bbforum/settings'] = array(
     'title' => 'Settings',
     'page callback' => 'backdrop_get_form',
     'page arguments' => array('entity_forum_importer_settings_form'),
@@ -87,7 +87,7 @@ function entity_forum_importer_acuity_wpmc_group_info() {
     'wpbb' => array(
       'title' => t('BBForum Content Migration'),
       'description' => t('Import bbPress forums, topics and replies into Entity Forum.'),
-      'url' => 'admin/config/acuity/wpmc/bbforum',
+      'url' => 'admin/config/acuity-wpmc/bbforum',
     ),
   );
 }
@@ -131,7 +131,7 @@ function entity_forum_importer_wpbb_import_form($form, &$form_state) {
   if (!$mapped_users) {
     $form['no_users'] = array(
       '#markup' => '<div class="messages warning">' . t('No migrated users found (field_wp_guid is empty). Run the <a href="@url">User Migration</a> first, otherwise all imported content will be attributed to the fallback author (uid @uid).', array(
-        '@url' => url('admin/config/acuity/wpmc/users'),
+        '@url' => url('admin/config/acuity-wpmc/users'),
         '@uid' => config('entity_forum_importer.settings')->get('default_author_uid'),
       )) . '</div>',
     );
@@ -141,7 +141,7 @@ function entity_forum_importer_wpbb_import_form($form, &$form_state) {
   if (!$connection) {
     $form['no_db'] = array(
       '#markup' => '<div class="messages error">' . t('Could not connect to the WordPress database. Check the <a href="@url">Global DB Connection</a>.', array(
-        '@url' => url('admin/config/acuity/wpmc/connection'),
+        '@url' => url('admin/config/acuity-wpmc/connection'),
       )) . '</div>',
     );
     return $form;

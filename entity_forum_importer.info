@@ -3,6 +3,6 @@ description = Imports existing forum content into Entity Forum. Currently suppor
 backdrop = 1.x
 type = module
 package = Forum
-configure = admin/config/acuity/wpmc/bbforum
+configure = admin/config/acuity-wpmc/bbforum
 dependencies[] = acuity_wpmc
 dependencies[] = entity_forum

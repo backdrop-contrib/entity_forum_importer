@@ -4,6 +4,22 @@ Notable changes per release. The unreleased section accumulates change
 summaries between pushes and doubles as the text for commit / release
 descriptions.
 
+## 1.0.0-beta2 (2026-07-20)
+
+Maintenance release covering the Migration Centre menu restructure. Git tag:
+`1.x-1.0.0-beta2`.
+
+- **Menu:** moved under the renamed Migration Centre root — the bbPress importer
+  is now at `admin/config/acuity-wpmc/bbforum` (was
+  `admin/config/acuity/wpmc/bbforum`), with its Import / Missing files / Settings
+  tabs and the Missing-files report download at the new path. Cross-links to the
+  User Importer and the Global DB Connection updated. Requires the matching
+  acuity_wpmc / acuity_wpuser update (the Migration Centre root moved from
+  `admin/config/acuity/wpmc` to `admin/config/acuity-wpmc`).
+- **Docs:** README now explains that the bbPress source will later become its own
+  sub-module, and that only that sub-module (not the importer itself) will
+  require the WP Migration Centre.
+
 ## 1.0.0-beta1 (2026-07-19)
 
 First public beta: a disposable importer that migrates existing forum content
