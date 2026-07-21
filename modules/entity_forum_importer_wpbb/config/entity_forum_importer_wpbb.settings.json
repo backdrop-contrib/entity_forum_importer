@@ -1,5 +1,5 @@
 {
-  "_config_name": "entity_forum_importer.settings",
+  "_config_name": "entity_forum_importer_wpbb.settings",
   "batch_size": 200,
   "table_prefix": "wp_",
   "default_author_uid": 0,

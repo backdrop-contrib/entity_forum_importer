@@ -24,7 +24,7 @@
  *   Counts keyed by entity_forum entity type.
  */
 function entity_forum_importer_wpbb_source_counts($connection) {
-  $p = entity_forum_importer_prefix();
+  $p = entity_forum_importer_wpbb_prefix();
   return array(
     'entity_forum_forum' => (int) $connection->query("SELECT COUNT(ID) FROM {$p}posts WHERE post_type = 'forum' AND post_status IN ('publish', 'private')")->fetchField(),
     'entity_forum_topic' => (int) $connection->query("SELECT COUNT(ID) FROM {$p}posts WHERE post_type = 'topic' AND post_status IN ('publish', 'closed', 'pending')")->fetchField(),
@@ -46,8 +46,8 @@ function entity_forum_importer_wpbb_batch_forums(&$context) {
     $context['results']['errors'][] = 'Forums: WordPress database connection lost.';
     return;
   }
-  $p = entity_forum_importer_prefix();
-  $format = config('entity_forum_importer.settings')->get('text_format');
+  $p = entity_forum_importer_wpbb_prefix();
+  $format = config('entity_forum_importer_wpbb.settings')->get('text_format');
 
   $rows = $wp->query("SELECT ID, post_title, post_content, post_parent, post_status, menu_order, post_author, post_date, post_date_gmt, post_modified, post_modified_gmt FROM {$p}posts WHERE post_type = 'forum' AND post_status IN ('publish', 'private') ORDER BY ID ASC")->fetchAll();
 
@@ -63,10 +63,10 @@ function entity_forum_importer_wpbb_batch_forums(&$context) {
     $forum->status = 1;
     $forum->visibility = $row->post_status === 'private' ? 'private' : 'public';
     $forum->weight = (int) $row->menu_order;
-    $forum->author_uid = entity_forum_importer_uid_from_wp($row->post_author);
-    $forum->author_name = entity_forum_importer_author_name_for_uid($forum->author_uid);
-    $forum->created = entity_forum_importer_timestamp($row->post_date_gmt, $row->post_date);
-    $forum->changed = entity_forum_importer_timestamp($row->post_modified_gmt, $row->post_modified);
+    $forum->author_uid = entity_forum_importer_wpbb_uid_from_wp($row->post_author);
+    $forum->author_name = entity_forum_importer_wpbb_author_name_for_uid($forum->author_uid);
+    $forum->created = entity_forum_importer_wpbb_timestamp($row->post_date_gmt, $row->post_date);
+    $forum->changed = entity_forum_importer_wpbb_timestamp($row->post_modified_gmt, $row->post_modified);
     // Parent is resolved in the second pass below.
     $forum->save();
 
@@ -110,7 +110,7 @@ function entity_forum_importer_wpbb_batch_topics($total, $limit, &$context) {
     $context['finished'] = 1;
     return;
   }
-  $p = entity_forum_importer_prefix();
+  $p = entity_forum_importer_wpbb_prefix();
 
   if (empty($context['sandbox'])) {
     $context['sandbox']['progress'] = 0;
@@ -119,7 +119,7 @@ function entity_forum_importer_wpbb_batch_topics($total, $limit, &$context) {
     $context['sandbox']['sticky_ids'] = entity_forum_importer_wpbb_sticky_topic_ids($wp);
   }
 
-  $format = config('entity_forum_importer.settings')->get('text_format');
+  $format = config('entity_forum_importer_wpbb.settings')->get('text_format');
   if (empty($format)) {
     $format = filter_default_format();
   }
@@ -165,10 +165,10 @@ function entity_forum_importer_wpbb_batch_topics($total, $limit, &$context) {
     $topic->status = $row->post_status === 'pending' ? 0 : 1;
     $topic->closed = $row->post_status === 'closed' ? 1 : 0;
     $topic->sticky = in_array((int) $row->ID, $context['sandbox']['sticky_ids']) ? 1 : 0;
-    $topic->author_uid = entity_forum_importer_uid_from_wp($row->post_author);
-    $topic->author_name = entity_forum_importer_author_name_for_uid($topic->author_uid);
-    $topic->created = entity_forum_importer_timestamp($row->post_date_gmt, $row->post_date);
-    $topic->changed = entity_forum_importer_timestamp($row->post_modified_gmt, $row->post_modified);
+    $topic->author_uid = entity_forum_importer_wpbb_uid_from_wp($row->post_author);
+    $topic->author_name = entity_forum_importer_wpbb_author_name_for_uid($topic->author_uid);
+    $topic->created = entity_forum_importer_wpbb_timestamp($row->post_date_gmt, $row->post_date);
+    $topic->changed = entity_forum_importer_wpbb_timestamp($row->post_modified_gmt, $row->post_modified);
     $topic->save();
 
     entity_forum_importer_map_set('entity_forum_topic', $row->ID, $topic->id());
@@ -201,7 +201,7 @@ function entity_forum_importer_wpbb_batch_replies($total, $limit, &$context) {
     $context['finished'] = 1;
     return;
   }
-  $p = entity_forum_importer_prefix();
+  $p = entity_forum_importer_wpbb_prefix();
 
   if (empty($context['sandbox'])) {
     $context['sandbox']['progress'] = 0;
@@ -209,7 +209,7 @@ function entity_forum_importer_wpbb_batch_replies($total, $limit, &$context) {
     $context['sandbox']['last_id'] = 0;
   }
 
-  $format = config('entity_forum_importer.settings')->get('text_format');
+  $format = config('entity_forum_importer_wpbb.settings')->get('text_format');
   if (empty($format)) {
     $format = filter_default_format();
   }
@@ -249,10 +249,10 @@ function entity_forum_importer_wpbb_batch_replies($total, $limit, &$context) {
     $reply->topic_id = (int) $topic_id;
     $reply->forum_id = (int) $forum_id;
     $reply->status = $row->post_status === 'pending' ? 0 : 1;
-    $reply->author_uid = entity_forum_importer_uid_from_wp($row->post_author);
-    $reply->author_name = entity_forum_importer_author_name_for_uid($reply->author_uid);
-    $reply->created = entity_forum_importer_timestamp($row->post_date_gmt, $row->post_date);
-    $reply->changed = entity_forum_importer_timestamp($row->post_modified_gmt, $row->post_modified);
+    $reply->author_uid = entity_forum_importer_wpbb_uid_from_wp($row->post_author);
+    $reply->author_name = entity_forum_importer_wpbb_author_name_for_uid($reply->author_uid);
+    $reply->created = entity_forum_importer_wpbb_timestamp($row->post_date_gmt, $row->post_date);
+    $reply->changed = entity_forum_importer_wpbb_timestamp($row->post_modified_gmt, $row->post_modified);
     $reply->save();
 
     entity_forum_importer_map_set('entity_forum_reply', $row->ID, $reply->id());
@@ -278,7 +278,7 @@ function entity_forum_importer_wpbb_batch_threading(&$context) {
     $context['results']['errors'][] = 'Threading: WordPress database connection lost.';
     return;
   }
-  $p = entity_forum_importer_prefix();
+  $p = entity_forum_importer_wpbb_prefix();
 
   $metas = $wp->query("SELECT pm.post_id, pm.meta_value FROM {$p}postmeta pm INNER JOIN {$p}posts po ON po.ID = pm.post_id WHERE pm.meta_key = '_bbp_reply_to' AND po.post_type = 'reply'")->fetchAllKeyed();
 
@@ -327,7 +327,7 @@ function entity_forum_importer_wpbb_batch_threading(&$context) {
  *   Attachments per batch step.
  */
 function entity_forum_importer_wpbb_batch_attachments($limit, &$context) {
-  $config = config('entity_forum_importer.settings');
+  $config = config('entity_forum_importer_wpbb.settings');
   $uploads_dir = rtrim((string) $config->get('import_source_dir'), '/\\');
   if ($uploads_dir === '' || !is_dir($uploads_dir)) {
     $context['results']['errors'][] = 'Attachments: import source directory not configured or not found - step skipped.';
@@ -339,7 +339,7 @@ function entity_forum_importer_wpbb_batch_attachments($limit, &$context) {
     $context['results']['errors'][] = 'Attachments: WordPress database connection lost.';
     return;
   }
-  $p = entity_forum_importer_prefix();
+  $p = entity_forum_importer_wpbb_prefix();
 
   if (empty($context['sandbox'])) {
     $context['sandbox']['progress'] = 0;
@@ -432,8 +432,8 @@ function entity_forum_importer_wpbb_batch_attachments($limit, &$context) {
       $file = entity_forum_importer_wpbb_save_file($source, $destination, array(
         'filename' => basename($row->attached_file),
         'filemime' => $row->post_mime_type,
-        'uid' => entity_forum_importer_uid_from_wp($row->post_author),
-        'timestamp' => entity_forum_importer_timestamp($row->post_date_gmt, $row->post_date),
+        'uid' => entity_forum_importer_wpbb_uid_from_wp($row->post_author),
+        'timestamp' => entity_forum_importer_wpbb_timestamp($row->post_date_gmt, $row->post_date),
       ));
       if (!$file) {
         $context['results']['errors'][] = "Attachment {$row->ID}: copy to {$destination} failed; skipped.";
@@ -475,7 +475,7 @@ function entity_forum_importer_wpbb_batch_attachments($limit, &$context) {
  *   Members processed per batch step (kept modest, HTTP fetches are slow).
  */
 function entity_forum_importer_wpbb_batch_avatars($limit, &$context) {
-  $importer_config = config('entity_forum_importer.settings');
+  $importer_config = config('entity_forum_importer_wpbb.settings');
   $uploads_dir = rtrim((string) $importer_config->get('import_source_dir'), '/\\');
 
   $wp = acuity_wpmc_get_database();
@@ -483,7 +483,7 @@ function entity_forum_importer_wpbb_batch_avatars($limit, &$context) {
     $context['results']['errors'][] = 'Avatars: WordPress database connection lost.';
     return;
   }
-  $p = entity_forum_importer_prefix();
+  $p = entity_forum_importer_wpbb_prefix();
 
   if (empty($context['sandbox'])) {
     $context['sandbox']['progress'] = 0;
@@ -573,7 +573,7 @@ function entity_forum_importer_wpbb_batch_avatars($limit, &$context) {
  * reported.
  */
 function entity_forum_importer_wpbb_batch_rewrite(&$context) {
-  $config = config('entity_forum_importer.settings');
+  $config = config('entity_forum_importer_wpbb.settings');
   $uploads_dir = rtrim((string) $config->get('import_source_dir'), '/\\');
   $old_base_url = trim((string) $config->get('old_base_url'));
   if ($uploads_dir === '' || !is_dir($uploads_dir) || $old_base_url === '') {
@@ -1024,7 +1024,7 @@ function entity_forum_importer_wpbb_batch_stats($limit, &$context) {
  *   WordPress topic IDs that are sticky.
  */
 function entity_forum_importer_wpbb_sticky_topic_ids($wp) {
-  $p = entity_forum_importer_prefix();
+  $p = entity_forum_importer_wpbb_prefix();
   $sticky = array();
 
   $metas = $wp->query("SELECT meta_value FROM {$p}postmeta WHERE meta_key = '_bbp_sticky_topics'")->fetchCol();
@@ -1157,11 +1157,11 @@ function entity_forum_importer_wpbb_batch_finished($success, $results, $operatio
 function entity_forum_importer_wpbb_note_missing(&$context, $line) {
   $context['results'] += array('missing_files' => array());
   $count = count($context['results']['missing_files']);
-  if ($count < ENTITY_FORUM_IMPORTER_MISSING_REPORT_CAP) {
+  if ($count < ENTITY_FORUM_IMPORTER_WPBB_MISSING_REPORT_CAP) {
     $context['results']['missing_files'][] = $line;
   }
-  elseif ($count == ENTITY_FORUM_IMPORTER_MISSING_REPORT_CAP) {
-    $context['results']['missing_files'][] = '... (list capped at ' . ENTITY_FORUM_IMPORTER_MISSING_REPORT_CAP . '; see the counts above and watchdog for the rest)';
+  elseif ($count == ENTITY_FORUM_IMPORTER_WPBB_MISSING_REPORT_CAP) {
+    $context['results']['missing_files'][] = '... (list capped at ' . ENTITY_FORUM_IMPORTER_WPBB_MISSING_REPORT_CAP . '; see the counts above and watchdog for the rest)';
   }
 }
 
@@ -1254,8 +1254,8 @@ function entity_forum_importer_wpbb_manifest_uri() {
  *   'counts', 'size_max', 'inline_scanned', 'old_base_url', 'generated'.
  */
 function entity_forum_importer_wpbb_scan_assets($connection) {
-  $p = entity_forum_importer_prefix();
-  $old_base_url = trim((string) config('entity_forum_importer.settings')->get('old_base_url'));
+  $p = entity_forum_importer_wpbb_prefix();
+  $old_base_url = trim((string) config('entity_forum_importer_wpbb.settings')->get('old_base_url'));
 
   $files = array();
   $by_type_ext = array(
@@ -1550,7 +1550,7 @@ function entity_forum_importer_wpbb_batch_prune($limit, &$context) {
   // Batch core seeds this, but guard so the accumulator '+=' below is always on
   // an array (also keeps the step callable directly, e.g. from a test driver).
   $context += array('results' => array());
-  $config = config('entity_forum_importer.settings');
+  $config = config('entity_forum_importer_wpbb.settings');
   $source = rtrim((string) $config->get('uploads_dir'), '/\\');
   $dest = rtrim((string) $config->get('prune_dest_dir'), '/\\');
 
@@ -1615,7 +1615,7 @@ function entity_forum_importer_wpbb_batch_prune($limit, &$context) {
       }
       else {
         $context['results']['prune_missing_real']++;
-        if (count($context['results']['prune_missing_list']) < ENTITY_FORUM_IMPORTER_MISSING_REPORT_CAP) {
+        if (count($context['results']['prune_missing_list']) < ENTITY_FORUM_IMPORTER_WPBB_MISSING_REPORT_CAP) {
           $context['results']['prune_missing_list'][] = $relpath;
         }
       }

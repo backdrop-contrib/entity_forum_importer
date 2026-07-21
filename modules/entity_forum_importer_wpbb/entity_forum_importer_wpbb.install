@@ -1,0 +1,54 @@
+<?php
+/**
+ * @file
+ * Install and uninstall functions for the WordPress bbPress importer submodule.
+ */
+
+/**
+ * Implements hook_install().
+ *
+ * Adopts settings from the pre-split single module, once. Before the parent +
+ * per-source split this submodule's job lived in entity_forum_importer itself,
+ * storing its configuration in {config} as 'entity_forum_importer.settings'. On
+ * a site upgrading across the split, that legacy config still holds the migrator's
+ * table prefix, directories and author fallback, so copy it over this module's
+ * shipped defaults (legacy wins) and delete the old row. On a clean install there
+ * is no legacy config, so the shipped defaults stand untouched.
+ */
+function entity_forum_importer_wpbb_install() {
+  $legacy = config('entity_forum_importer.settings');
+  if (!$legacy->isNew()) {
+    $new = config('entity_forum_importer_wpbb.settings');
+    foreach ($legacy->get() as $key => $value) {
+      // Skip the config's own name marker; the new config already has its own.
+      if ($key === '_config_name') {
+        continue;
+      }
+      $new->set($key, $value);
+    }
+    $new->save();
+    $legacy->delete();
+  }
+}
+
+/**
+ * Implements hook_uninstall().
+ *
+ * Disposable module, leave nothing behind. Removes the settings config, the
+ * missing-files report and the last-scan summary (both in Backdrop {state}, which
+ * has no TTL, so without this they would persist forever after the module is
+ * gone) and the asset-scan manifest directory under public://.
+ *
+ * Deliberately NOT removed: entity_forum's {entity_forum_migrate_map} (its
+ * table, kept so a reinstall can resume or re-verify a migration) and the files
+ * already imported into forum posts (they are forum content now, not ours).
+ */
+function entity_forum_importer_wpbb_uninstall() {
+  config('entity_forum_importer_wpbb.settings')->delete();
+  state_del('entity_forum_importer_missing_files');
+  state_del('entity_forum_importer_last_scan');
+  // Remove the asset-scan manifest and its directory, so nothing is left behind.
+  if (is_dir('public://entity_forum_importer')) {
+    file_unmanaged_delete_recursive('public://entity_forum_importer');
+  }
+}

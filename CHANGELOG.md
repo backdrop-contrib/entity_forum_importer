@@ -6,6 +6,30 @@ descriptions.
 
 ## (unreleased)
 
+Split into a generic parent + per-source submodule, plus the asset scan / prune
+workflow and automatic attachment-field routing.
+
+- **Parent + per-source submodule split.** `entity_forum_importer` is now a
+  thin, source-agnostic parent that owns only the shared migrate-map API and
+  depends on nothing but `entity_forum`. The WordPress bbPress source moves into
+  a new submodule, **`entity_forum_importer_wpbb`** (*Entity Forum Importer —
+  WordPress bbPress*, under `modules/`), which carries the `acuity_wpmc`
+  dependency. A site now enables only the converter it needs, and no WordPress
+  dependency leaks up into the parent — clearing the way for the planned Backdrop
+  Forum / Forum NG / comments sources. All bbForum paths, forms and behaviour are
+  unchanged; the dashboard still registers at
+  `admin/config/acuity-wpmc/bbforum`.
+  - **Settings config renamed** `entity_forum_importer.settings` →
+    `entity_forum_importer_wpbb.settings`. The submodule's `hook_install` adopts
+    the pre-split config once on enable (all values preserved) and deletes the
+    old row, so an in-flight migration keeps its prefix, directories and author
+    fallback with no reconfiguration.
+  - **Upgrade step:** after pulling, enable the **Entity Forum Importer —
+    WordPress bbPress** module. That single action performs the config adoption.
+  - WordPress-specific helpers (author uid mapping, display-name snapshot, date
+    conversion) and the missing-report cap moved into the submodule; the
+    migrate-map helpers stayed in the parent. No function behaviour changed.
+
 Asset scan / prune workflow and automatic attachment-field routing.
 
 - **Tabs ordered by workflow.** The bbForum tabs now read as a to-do list in the

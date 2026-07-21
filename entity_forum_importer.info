@@ -1,8 +1,6 @@
 name = Entity Forum Importer
-description = Imports existing forum content into Entity Forum. Currently supports WordPress bbPress (via the Acuity WP Migration Centre); designed for additional sources (e.g. forum_ng). Remove after migration.
+description = Generic parent for forum-import sources: provides the shared migrate map. Enable a source submodule (e.g. WordPress bbPress) to actually import. Remove after migration.
 backdrop = 1.x
 type = module
 package = Forum
-configure = admin/config/acuity-wpmc/bbforum
-dependencies[] = acuity_wpmc
 dependencies[] = entity_forum

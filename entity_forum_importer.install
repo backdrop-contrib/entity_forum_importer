@@ -1,36 +1,36 @@
 <?php
 /**
  * @file
- * Install and uninstall functions for the Entity Forum Importer module.
+ * Install and uninstall functions for the Entity Forum Importer parent module.
  */
 
 /**
  * Implements hook_uninstall().
  *
- * Disposable module, leave nothing behind. Removes the settings config and the
- * missing-files report. The report lives in Backdrop {state}, which has no TTL,
- * so without this it would persist forever after the module is gone.
+ * The parent owns no runtime state of its own since the parent + per-source
+ * split — each source submodule cleans up its own settings, state and manifest
+ * (see entity_forum_importer_wpbb_uninstall()). The only thing left to guard is
+ * the pre-split combined module's legacy config: if this parent is removed on a
+ * site that upgraded across the split but never enabled the bbPress submodule
+ * (so the submodule's hook_install never adopted and deleted it), the old row
+ * would linger. Delete it here so nothing is left behind either way. It is
+ * harmless when it does not exist.
  *
  * Deliberately NOT removed: entity_forum's {entity_forum_migrate_map} (its
- * table, kept so a reinstall can resume or re-verify a migration) and the files
- * already imported into forum posts (they are forum content now, not ours).
+ * table, kept so a reinstall can resume or re-verify a migration).
  */
 function entity_forum_importer_uninstall() {
   config('entity_forum_importer.settings')->delete();
-  state_del('entity_forum_importer_missing_files');
-  state_del('entity_forum_importer_last_scan');
-  // Remove the asset-scan manifest and its directory, so nothing is left behind.
-  if (is_dir('public://entity_forum_importer')) {
-    file_unmanaged_delete_recursive('public://entity_forum_importer');
-  }
 }
 
 /**
  * Retire the image_field/file_field settings and add the prune destination.
  *
- * Attachment routing is now automatic (decided from each field's own allowed
- * extensions), so the two named-field settings are obsolete. The asset copy
- * needs a prune destination directory.
+ * Historical: ran while this module still owned the bbPress settings, before the
+ * parent + per-source split moved them to entity_forum_importer_wpbb. Kept so the
+ * schema version is unbroken on sites that ran it. Attachment routing is now
+ * automatic (decided from each field's own allowed extensions), so the two
+ * named-field settings are obsolete; the asset copy needs a prune destination.
  */
 function entity_forum_importer_update_1000() {
   $config = config('entity_forum_importer.settings');
@@ -45,9 +45,11 @@ function entity_forum_importer_update_1000() {
 /**
  * Split the single Source directory into "source for pruning" + "import source".
  *
- * The old uploads_dir served two roles at once (the tree the Assets prune reads
- * from AND the tree the import reads from), which was easy to confuse. It is now
- * "source for pruning" only; a new import_source_dir feeds the import steps.
+ * Historical: ran while this module still owned the bbPress settings, before the
+ * parent + per-source split. Kept so the schema version is unbroken on sites that
+ * ran it. The old uploads_dir served two roles at once (the tree the Assets prune
+ * reads from AND the tree the import reads from), which was easy to confuse. It is
+ * now "source for pruning" only; a new import_source_dir feeds the import steps.
  * Seed import_source_dir from the old uploads_dir so an in-flight migration keeps
  * importing from the same place with no reconfiguration.
  */
