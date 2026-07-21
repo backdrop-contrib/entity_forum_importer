@@ -85,8 +85,9 @@ new or was previously missed, never a duplicate.
 Install this module using the official Backdrop CMS instructions at
 https://docs.backdropcms.org/documentation/extend-with-modules
 
-Enable the module, then clear your system caches. The importer dashboard appears
-under the Acuity WP Migration Centre at `admin/config/acuity-wpmc/bbforum`.
+Enable the module, then clear your system caches. The importer appears as a card
+in the Acuity Migration Centre's WordPress section at
+`admin/config/acuity-migration/wordpress/bbforum`.
 
 ---
 
@@ -97,8 +98,8 @@ to follow.
 
 **Before you import:**
 
-1. **Install and configure Entity Forum**, and point the Acuity WP Migration
-   Centre at your source (WordPress) database.
+1. **Install and configure Entity Forum**, and point the WordPress Migration
+   Centre (under Acuity Migration Centre → WordPress) at your source database.
 2. **Build your attachment fields first.** Entity Forum owns no attachment
    mechanism, attachments are ordinary fields. Add an image field and/or a
    file field to the topic type **and its Replies tab**, then name them on the
@@ -107,7 +108,7 @@ to follow.
 3. **Run the user migration first** (`acuity_wpuser`), so forum posts can be
    attributed to their authors. The import form warns if it has not been run.
 
-**Settings** (`admin/config/acuity-wpmc/bbforum`):
+**Settings** (`admin/config/acuity-migration/wordpress/bbforum/settings`):
 
 - **Table prefix** - the source WordPress prefix (`wp_` by default).
 - **Batch size** - records processed per batch step.

@@ -6,8 +6,22 @@ descriptions.
 
 ## (unreleased)
 
-Split into a generic parent + per-source submodule, plus the asset scan / prune
-workflow and automatic attachment-field routing.
+Moved onto the Acuity Migration Centre, split into a generic parent + per-source
+submodule, plus the asset scan / prune workflow and automatic attachment-field
+routing.
+
+- **Acuity Migration Centre (2026-07-21).** The bbPress submodule is now a card in
+  the Migration Centre's **WordPress** section, relocated from
+  `admin/config/acuity-wpmc/bbforum` to
+  `admin/config/acuity-migration/wordpress/bbforum`. Registration hook renamed
+  `hook_acuity_wpmc_group_info()` → `hook_acuity_migration_group_info()` with a
+  `category` key; the submodule now also depends on the new **acuity_migration**
+  hub. Canonical tabs are now **Overview → Settings → Assets → Missing files**:
+  the old Import tab folded into the default **Overview**, which leads with a
+  shared prerequisite checklist (connection set? users migrated? content
+  imported?) via `acuity_migration_checklist()`, followed by the source-vs-imported
+  summary and the Run button. All connection links point at the WordPress
+  Migration Centre page.
 
 - **Parent + per-source submodule split.** `entity_forum_importer` is now a
   thin, source-agnostic parent that owns only the shared migrate-map API and

@@ -1064,7 +1064,7 @@ function entity_forum_importer_wpbb_batch_finished($success, $results, $operatio
       backdrop_set_message(t('@a attachment file(s) and @r inline file(s) were not found in the source uploads directory. !link', array(
         '@a' => isset($results['attachments_missing']) ? $results['attachments_missing'] : 0,
         '@r' => isset($results['rewrite_missing']) ? $results['rewrite_missing'] : 0,
-        '!link' => l(t('See the Missing files report'), 'admin/config/acuity-wpmc/bbforum/report'),
+        '!link' => l(t('See the Missing files report'), 'admin/config/acuity-migration/wordpress/bbforum/report'),
       )), 'warning');
     }
   }
@@ -1186,7 +1186,7 @@ function entity_forum_importer_wpbb_missing_report() {
       '#markup' => '<p>' . t('@count file(s) referenced by imported content were not found in the source, from the import on @time. Each is left as-is (attachments skipped, inline images kept as live URLs to the old site).', array(
         '@count' => count($report['lines']),
         '@time' => format_date($report['time'], 'short'),
-      )) . ' ' . l(t('Download as text'), 'admin/config/acuity-wpmc/bbforum/report/download') . '</p>',
+      )) . ' ' . l(t('Download as text'), 'admin/config/acuity-migration/wordpress/bbforum/report/download') . '</p>',
     ),
     'list' => array(
       '#markup' => '<pre style="white-space:pre-wrap">' . check_plain(implode("\n", $report['lines'])) . '</pre>',
@@ -1746,7 +1746,7 @@ function entity_forum_importer_wpbb_manifest_download() {
   $uri = entity_forum_importer_wpbb_manifest_uri();
   if (!is_file($uri)) {
     backdrop_set_message(t('No manifest yet. Run "Scan for assets" first.'), 'warning');
-    backdrop_goto('admin/config/acuity-wpmc/bbforum/assets');
+    backdrop_goto('admin/config/acuity-migration/wordpress/bbforum/assets');
   }
   backdrop_add_http_header('Content-Type', 'application/json; charset=utf-8');
   backdrop_add_http_header('Content-Disposition', 'attachment; filename="entity-forum-asset-manifest.json"');
