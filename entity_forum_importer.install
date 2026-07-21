@@ -18,4 +18,43 @@
 function entity_forum_importer_uninstall() {
   config('entity_forum_importer.settings')->delete();
   state_del('entity_forum_importer_missing_files');
+  state_del('entity_forum_importer_last_scan');
+  // Remove the asset-scan manifest and its directory, so nothing is left behind.
+  if (is_dir('public://entity_forum_importer')) {
+    file_unmanaged_delete_recursive('public://entity_forum_importer');
+  }
+}
+
+/**
+ * Retire the image_field/file_field settings and add the prune destination.
+ *
+ * Attachment routing is now automatic (decided from each field's own allowed
+ * extensions), so the two named-field settings are obsolete. The asset copy
+ * needs a prune destination directory.
+ */
+function entity_forum_importer_update_1000() {
+  $config = config('entity_forum_importer.settings');
+  $config->clear('image_field');
+  $config->clear('file_field');
+  if ($config->get('prune_dest_dir') === NULL) {
+    $config->set('prune_dest_dir', '');
+  }
+  $config->save();
+}
+
+/**
+ * Split the single Source directory into "source for pruning" + "import source".
+ *
+ * The old uploads_dir served two roles at once (the tree the Assets prune reads
+ * from AND the tree the import reads from), which was easy to confuse. It is now
+ * "source for pruning" only; a new import_source_dir feeds the import steps.
+ * Seed import_source_dir from the old uploads_dir so an in-flight migration keeps
+ * importing from the same place with no reconfiguration.
+ */
+function entity_forum_importer_update_1001() {
+  $config = config('entity_forum_importer.settings');
+  if ($config->get('import_source_dir') === NULL) {
+    $config->set('import_source_dir', (string) $config->get('uploads_dir'));
+    $config->save();
+  }
 }

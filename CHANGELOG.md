@@ -4,6 +4,58 @@ Notable changes per release. The unreleased section accumulates change
 summaries between pushes and doubles as the text for commit / release
 descriptions.
 
+## (unreleased)
+
+Asset scan / prune workflow and automatic attachment-field routing.
+
+- **Tabs ordered by workflow.** The bbForum tabs now read as a to-do list in the
+  order a migrator performs them — **Settings → Assets → Import → Missing files** —
+  and the tool opens on **Settings** (the first step) instead of Import. Missing
+  files sits last because it is a post-import report, not a prerequisite.
+- **Scan for assets → manifest.** A new **Assets** tab reads the source database
+  (read-only; can be the live site) for every file the forum references —
+  attachments, inline post images and avatars — and writes a JSON manifest
+  (downloadable). The scan produces a **planning report**: which extensions
+  appear on topics vs replies, each mapped to the field that would receive it,
+  any with no home flagged for action, plus a best-effort largest-file size from
+  WordPress metadata. Lets fields and upload limits be set up *before* importing.
+- **Prune copy.** A batched, pure local filesystem copy of just the manifest's
+  files from the **Source for pruning** directory into the **Prune** directory,
+  preserving the `Y/m` structure — so a large migration uploads only its
+  referenced files (e.g. ~1,160 instead of ~27,000) rather than the whole uploads
+  tree. Reports the exact largest file and total from disk, and buckets anything
+  missing from Source into "expected dead" (hm_bbpui staging/temp) vs real gaps.
+  Location-agnostic: identical whether run on a dev box or a staging server.
+  **Incremental:** files already present in the destination with a matching size
+  are skipped, so a re-run (e.g. after uploading a few late files) recopies only
+  what changed instead of the whole set; skipped files still count toward the
+  size/largest-file report, and the finish message shows newly-copied vs
+  already-present. Delete a file from the destination to force a fresh copy.
+- **Automatic attachment-field routing.** Attachments now route into whichever
+  image/file field the site declared for that extension, discovered from the
+  topic type and its replies — the **most specific** field wins (a `pdf`-only
+  Documents field beats a catch-all Files field; a `mp4 mov` Videos field claims
+  videos), image-type fields preferred for the extensions they share so images
+  keep their styles. The old two named-field settings (`image_field` /
+  `file_field`) are retired; an update hook removes them and adds
+  `prune_dest_dir`. HEIC needs no special case — it lands wherever `heic` is
+  listed. Files no field accepts are still reported and skipped before any copy.
+- **Settings:** the attachments fieldset now has three distinct directories —
+  **Source for pruning** (`uploads_dir`, the full uploads tree the Assets prune
+  reads from), **Prune destination** (`prune_dest_dir`), and a new **Import
+  source** (`import_source_dir`, the directory the import steps actually read
+  files from — typically the prune destination once pruned) — plus the old base
+  URL. This splits apart the two jobs the single Source field used to conflate.
+  An update hook seeds Import source from the old Source value so an in-flight
+  migration keeps importing from the same place.
+- `hook_uninstall` also removes the manifest, its directory and the stored scan
+  summary, keeping the disposable-module-leaves-nothing promise.
+- **Migration Centre export helper:** declares its `export_tables` (`posts`,
+  `postmeta`, `usermeta`, `options`) via `hook_acuity_wpmc_group_info()`, so the
+  dashboard's new "Database export helper" tells a migrator exactly which
+  WordPress tables to export (instead of the whole database) for a source →
+  destination move.
+
 ## 1.0.0-beta2 (2026-07-20)
 
 Maintenance release covering the Migration Centre menu restructure. Git tag:

@@ -37,18 +37,46 @@ define('ENTITY_FORUM_IMPORTER_MISSING_REPORT_CAP', 500);
 function entity_forum_importer_menu() {
   $items = array();
 
-  // bbPress source: landing page reached from the WPMC dashboard.
+  // bbPress source: landing page reached from the WPMC dashboard. Tabs are
+  // weighted in the order a migrator works through them - Settings (configure) →
+  // Assets (scan/prune the files) → Import (run it) → Missing files (review the
+  // post-import report) - and the base path opens on Settings, the first step, so
+  // a first-timer starts at the top of the list. Missing files sits last because
+  // it is populated BY the import run, not a prerequisite for it.
   $items['admin/config/acuity-wpmc/bbforum'] = array(
     'title' => 'BBForum Content Migration',
     'page callback' => 'backdrop_get_form',
-    'page arguments' => array('entity_forum_importer_wpbb_import_form'),
+    'page arguments' => array('entity_forum_importer_settings_form'),
     'access arguments' => array('administer site configuration'),
+    'type' => MENU_CALLBACK,
+  );
+  $items['admin/config/acuity-wpmc/bbforum/settings'] = array(
+    'title' => 'Settings',
+    'type' => MENU_DEFAULT_LOCAL_TASK,
+    'weight' => -10,
+  );
+  $items['admin/config/acuity-wpmc/bbforum/assets'] = array(
+    'title' => 'Assets',
+    'page callback' => 'backdrop_get_form',
+    'page arguments' => array('entity_forum_importer_wpbb_assets_form'),
+    'access arguments' => array('administer site configuration'),
+    'type' => MENU_LOCAL_TASK,
+    'weight' => -5,
+  );
+  $items['admin/config/acuity-wpmc/bbforum/assets/manifest'] = array(
+    'title' => 'Download manifest',
+    'page callback' => 'entity_forum_importer_wpbb_manifest_download',
+    'access arguments' => array('administer site configuration'),
+    'file' => 'entity_forum_importer.wpbb.inc',
     'type' => MENU_CALLBACK,
   );
   $items['admin/config/acuity-wpmc/bbforum/import'] = array(
     'title' => 'Import',
-    'type' => MENU_DEFAULT_LOCAL_TASK,
-    'weight' => -10,
+    'page callback' => 'backdrop_get_form',
+    'page arguments' => array('entity_forum_importer_wpbb_import_form'),
+    'access arguments' => array('administer site configuration'),
+    'type' => MENU_LOCAL_TASK,
+    'weight' => 0,
   );
   $items['admin/config/acuity-wpmc/bbforum/report'] = array(
     'title' => 'Missing files',
@@ -65,14 +93,6 @@ function entity_forum_importer_menu() {
     'file' => 'entity_forum_importer.wpbb.inc',
     'type' => MENU_CALLBACK,
   );
-  $items['admin/config/acuity-wpmc/bbforum/settings'] = array(
-    'title' => 'Settings',
-    'page callback' => 'backdrop_get_form',
-    'page arguments' => array('entity_forum_importer_settings_form'),
-    'access arguments' => array('administer site configuration'),
-    'type' => MENU_LOCAL_TASK,
-    'weight' => 10,
-  );
 
   return $items;
 }
@@ -83,11 +103,21 @@ function entity_forum_importer_menu() {
  * Registers the bbPress importer on the Migration Centre dashboard.
  */
 function entity_forum_importer_acuity_wpmc_group_info() {
+  $p = entity_forum_importer_prefix();
   return array(
     'wpbb' => array(
       'title' => t('BBForum Content Migration'),
       'description' => t('Import bbPress forums, topics and replies into Entity Forum.'),
       'url' => 'admin/config/acuity-wpmc/bbforum',
+      // Tables the bbPress import + asset scan read: posts (forums/topics/
+      // replies/attachments), postmeta (attachment paths, reply threading),
+      // usermeta (avatars, display names), options (one bbPress sticky option).
+      'export_tables' => array(
+        $p . 'posts',
+        $p . 'postmeta',
+        $p . 'usermeta',
+        $p . 'options',
+      ),
     ),
   );
 }
@@ -266,16 +296,38 @@ function entity_forum_importer_settings_form($form, &$form_state) {
     '#default_value' => $config->get('text_format') ? $config->get('text_format') : filter_default_format(),
   );
 
+  // Three directories, each a distinct role so the source the Assets tab prunes
+  // FROM is never confused with the directory the import reads. All plain local
+  // paths, so it is irrelevant whether this runs on a dev box or a staging
+  // server - same settings, different values per environment.
+  //   1. Source for pruning  - full uploads tree the Assets prune reads from.
+  //   2. Prune destination    - where the trimmed set is written.
+  //   3. Import source        - where the import steps actually read files from
+  //                             (typically the prune destination once pruned).
   $form['attachments'] = array(
     '#type' => 'fieldset',
-    '#title' => t('Attachments'),
-    '#description' => t('Both settings are needed for the attachment and inline-image steps; when empty those steps are skipped.'),
+    '#title' => t('Attachment files'),
+    '#description' => t('The attachment, inline-image and avatar steps read files from the <strong>Import source</strong> directory; when it is empty those steps are skipped. Which field each attachment lands in is decided automatically from your fields\' allowed extensions - no field needs naming here.'),
   );
   $form['attachments']['uploads_dir'] = array(
     '#type' => 'textfield',
-    '#title' => t('Source uploads directory'),
-    '#description' => t('Local filesystem path to the WordPress wp-content/uploads directory. Attachment files are copied from here into the Backdrop files directory.'),
+    '#title' => t('Source for pruning'),
+    '#description' => t('<strong>Absolute</strong> filesystem path to the full WordPress wp-content/uploads directory the Assets tab prunes FROM. Not relative to the site root or the files directory: give the full server path, e.g. <code>/var/www/example.com/public_html/wp-content/uploads</code> on a live host, or <code>c:\\laragon\\www\\trident\\wp-content\\uploads</code> on a local dev site. Only used by the Assets tab; leave empty if you are not pruning.'),
     '#default_value' => (string) $config->get('uploads_dir'),
+    '#maxlength' => 255,
+  );
+  $form['attachments']['prune_dest_dir'] = array(
+    '#type' => 'textfield',
+    '#title' => t('Prune destination directory'),
+    '#description' => t('<strong>Absolute</strong> filesystem path the asset copy writes the pruned file set to, preserving the Y/m structure (e.g. <code>c:\\laragon\\www\\trident\\00-forum-upload</code>). Created if it does not exist. Only used by the Assets tab; leave empty if you are not pruning.'),
+    '#default_value' => (string) $config->get('prune_dest_dir'),
+    '#maxlength' => 255,
+  );
+  $form['attachments']['import_source_dir'] = array(
+    '#type' => 'textfield',
+    '#title' => t('Import source'),
+    '#description' => t('<strong>Absolute</strong> filesystem path the attachment, inline-image and avatar steps read files from. <strong>If you pruned, set this to the Prune destination path above</strong> (or wherever you uploaded that pruned folder on the destination server). If you are not pruning, set it to the full uploads directory. Leave empty to skip the file steps.'),
+    '#default_value' => (string) $config->get('import_source_dir'),
     '#maxlength' => 255,
   );
   $form['attachments']['old_base_url'] = array(
@@ -286,72 +338,7 @@ function entity_forum_importer_settings_form($form, &$form_state) {
     '#maxlength' => 255,
   );
 
-  // Attachments land in ordinary fields the site owns, so the module never
-  // decides what an attachment IS, an image field keeps image styles and
-  // thumbnails working; the file field takes everything they reject. Which
-  // file goes where is settled by each field's own allowed extensions, not by
-  // a mime list in here.
-  $field_options = entity_forum_importer_attachment_field_options();
-  $empty = array('' => t('- None -'));
-  $form['attachments']['image_field'] = array(
-    '#type' => 'select',
-    '#title' => t('Image field'),
-    '#options' => $empty + $field_options['image'],
-    '#default_value' => (string) $config->get('image_field'),
-    '#description' => t('Image field on the topic and reply types to import images into.'),
-  );
-  $form['attachments']['file_field'] = array(
-    '#type' => 'select',
-    '#title' => t('File field'),
-    '#options' => $empty + $field_options['file'],
-    '#default_value' => (string) $config->get('file_field'),
-    '#description' => t('File field for attachments the image field will not take - this source has PDFs, Word/Excel documents, videos and HEIC photos alongside the JPEGs. Without it, those are reported and skipped.'),
-  );
-  if (!$field_options['image'] && !$field_options['file']) {
-    $form['attachments']['none'] = array(
-      '#markup' => '<div class="messages warning">' . t('No file or image fields are attached to the Entity Forum topic and reply types yet, so attachments cannot be imported. Add a multi-value field to each of <a href="@types">the topic types</a> (and its Replies tab) first.', array(
-        '@types' => url('admin/structure/entity-forum/topic-types'),
-      )) . '</div>',
-    );
-  }
-
   return system_settings_form($form);
-}
-
-/**
- * Lists the file and image fields available to receive attachments.
- *
- * Only fields instanced on BOTH a topic type and its replies are offered: an
- * attachment can hang off either, so a field present on one but not the other
- * would import half the source and report the rest as errors.
- *
- * @return array
- *   Keys 'image' and 'file', each an options array of field name => label.
- */
-function entity_forum_importer_attachment_field_options() {
-  $options = array('image' => array(), 'file' => array());
-  $instances = field_info_instances();
-  $topic_fields = isset($instances['entity_forum_topic']) ? $instances['entity_forum_topic'] : array();
-  $reply_fields = isset($instances['entity_forum_reply']) ? $instances['entity_forum_reply'] : array();
-
-  foreach ($topic_fields as $bundle => $bundle_instances) {
-    foreach ($bundle_instances as $field_name => $instance) {
-      $field = field_info_field($field_name);
-      if (!$field || !isset($options[$field['type']])) {
-        continue;
-      }
-      // Present on the replies of the same topic type? Reply bundles ARE the
-      // topic types, so the bundle key is the same on both sides.
-      if (!isset($reply_fields[$bundle][$field_name])) {
-        continue;
-      }
-      $options[$field['type']][$field_name] = t('@label (@name)', array(
-        '@label' => $instance['label'],
-        '@name' => $field_name,
-      ));
-    }
-  }
-  return $options;
 }
 
 /**
@@ -360,12 +347,151 @@ function entity_forum_importer_attachment_field_options() {
 function entity_forum_importer_settings_form_validate($form, &$form_state) {
   $dir = trim($form_state['values']['uploads_dir']);
   if ($dir !== '' && !is_dir($dir)) {
-    form_set_error('uploads_dir', t('The uploads directory %dir does not exist.', array('%dir' => $dir)));
+    form_set_error('uploads_dir', t('The source for pruning %dir does not exist.', array('%dir' => $dir)));
+  }
+  // The prune destination is created on demand, so its own absence is fine; only
+  // fail when its PARENT is missing (a typo'd path), which the copy cannot fix.
+  $prune = trim($form_state['values']['prune_dest_dir']);
+  if ($prune !== '' && !is_dir($prune) && !is_dir(dirname($prune))) {
+    form_set_error('prune_dest_dir', t('The prune destination %dir cannot be created because its parent directory does not exist.', array('%dir' => $prune)));
+  }
+  $import = trim($form_state['values']['import_source_dir']);
+  if ($import !== '' && !is_dir($import)) {
+    form_set_error('import_source_dir', t('The import source %dir does not exist.', array('%dir' => $import)));
   }
   $url = trim($form_state['values']['old_base_url']);
   if ($url !== '' && !parse_url($url, PHP_URL_HOST)) {
     form_set_error('old_base_url', t('The old site base URL must be a full URL including scheme, e.g. https://www.example.com.'));
   }
+}
+
+/**
+ * Form: scan the source for referenced files and prune a copy of them.
+ *
+ * Two actions on one page. "Scan for assets" reads the source database (which
+ * may be the live site) for every file the forum references and writes a
+ * manifest, then shows a planning report - which extensions appear on topics vs
+ * replies, mapped to the field that would receive them, and the largest file -
+ * so fields can be built before importing. "Copy pruned set" then does a pure
+ * local filesystem copy of just those files from the Source directory into the
+ * Prune directory, turning a full uploads tree into the forum's referenced set
+ * to upload. The two are separate because the scan reads a database and the copy
+ * reads a disk: what is referenced and what is present are different questions.
+ */
+function entity_forum_importer_wpbb_assets_form($form, &$form_state) {
+  module_load_include('inc', 'entity_forum_importer', 'entity_forum_importer.wpbb');
+  $config = config('entity_forum_importer.settings');
+  $source = (string) $config->get('uploads_dir');
+  $dest = (string) $config->get('prune_dest_dir');
+
+  $form['intro'] = array(
+    '#markup' => '<p>' . t('Scan the source forum for every file it references (attachments, inline images and avatars) and write a manifest, then optionally copy just those files from the Source directory into the Prune directory - so a large site uploads only its referenced files, not the whole uploads folder.') . '</p>',
+  );
+
+  // The two directories the prune uses, shown here with a link to change them.
+  $form['dirs'] = array(
+    '#markup' => '<p>' . t('Source for pruning: <code>@source</code><br />Prune destination: <code>@dest</code> — !settings', array(
+      '@source' => $source !== '' ? $source : t('(not set)'),
+      '@dest' => $dest !== '' ? $dest : t('(not set)'),
+      '!settings' => l(t('change on Settings'), 'admin/config/acuity-wpmc/bbforum/settings'),
+    )) . '</p>',
+  );
+
+  $connection = acuity_wpmc_get_database();
+  if (!$connection) {
+    $form['no_db'] = array(
+      '#markup' => '<div class="messages error">' . t('Could not connect to the WordPress database. Check the <a href="@url">Global DB Connection</a>.', array(
+        '@url' => url('admin/config/acuity-wpmc/connection'),
+      )) . '</div>',
+    );
+  }
+
+  // The last scan's report (stored as a light summary in state), plus the
+  // manifest download and the copy action, when a scan has run.
+  $summary = state_get('entity_forum_importer_last_scan');
+  $manifest = entity_forum_importer_wpbb_read_manifest();
+  if ($summary && $manifest) {
+    $form['report'] = entity_forum_importer_wpbb_scan_report($summary);
+    $form['report']['#type'] = 'fieldset';
+    $form['report']['#title'] = t('Scan report');
+    $form['report']['download'] = array(
+      '#markup' => '<p>' . l(t('Download manifest (JSON)'), 'admin/config/acuity-wpmc/bbforum/assets/manifest')
+        . ' — ' . t('@n file(s).', array('@n' => count($manifest['files']))) . '</p>',
+      '#weight' => 100,
+    );
+  }
+
+  $form['actions']['#type'] = 'actions';
+  $form['actions']['scan'] = array(
+    '#type' => 'submit',
+    '#value' => t('Scan for assets'),
+    '#submit' => array('entity_forum_importer_wpbb_assets_scan_submit'),
+    '#disabled' => !$connection,
+    '#attributes' => array('class' => array('button-primary')),
+  );
+  $form['actions']['prune'] = array(
+    '#type' => 'submit',
+    '#value' => t('Copy pruned set'),
+    '#submit' => array('entity_forum_importer_wpbb_assets_prune_submit'),
+    '#disabled' => !($manifest && $source !== '' && $dest !== ''),
+  );
+  if ($manifest && ($source === '' || $dest === '')) {
+    $form['actions']['prune']['#suffix'] = '<span class="description">' . t('Set both the Source and Prune directories to enable the copy.') . '</span>';
+  }
+  elseif (!$manifest) {
+    $form['actions']['prune']['#suffix'] = '<span class="description">' . t('Run a scan first to create the manifest.') . '</span>';
+  }
+
+  return $form;
+}
+
+/**
+ * Submit handler: run the asset scan and write the manifest.
+ */
+function entity_forum_importer_wpbb_assets_scan_submit($form, &$form_state) {
+  module_load_include('inc', 'entity_forum_importer', 'entity_forum_importer.wpbb');
+  $connection = acuity_wpmc_get_database();
+  if (!$connection) {
+    backdrop_set_message(t('Could not connect to the WordPress database.'), 'error');
+    return;
+  }
+
+  $scan = entity_forum_importer_wpbb_scan_assets($connection);
+  $uri = entity_forum_importer_wpbb_write_manifest($scan);
+  if (!$uri) {
+    backdrop_set_message(t('Scan ran but the manifest could not be written (check the files directory is writable).'), 'error');
+    return;
+  }
+
+  // Store only the light summary (no file list) for the report on rebuild; the
+  // full file list lives in the manifest JSON.
+  $summary = $scan;
+  unset($summary['files']);
+  state_set('entity_forum_importer_last_scan', $summary);
+
+  backdrop_set_message(t('Scan complete: @n distinct file(s) referenced. See the report below.', array(
+    '@n' => $scan['counts']['files'],
+  )));
+}
+
+/**
+ * Submit handler: batch-copy the manifest's files from Source to Prune.
+ */
+function entity_forum_importer_wpbb_assets_prune_submit($form, &$form_state) {
+  $config = config('entity_forum_importer.settings');
+  $batch_size = (int) $config->get('batch_size');
+  if ($batch_size < 1) {
+    $batch_size = 200;
+  }
+  $batch = array(
+    'title' => t('Copying pruned file set'),
+    'operations' => array(
+      array('entity_forum_importer_wpbb_batch_prune', array($batch_size)),
+    ),
+    'finished' => 'entity_forum_importer_wpbb_prune_finished',
+    'file' => backdrop_get_path('module', 'entity_forum_importer') . '/entity_forum_importer.wpbb.inc',
+  );
+  batch_set($batch);
 }
 
 /**

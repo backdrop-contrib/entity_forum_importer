@@ -5,7 +5,7 @@
   "default_author_uid": 0,
   "text_format": "filtered_html",
   "uploads_dir": "",
-  "old_base_url": "",
-  "image_field": "",
-  "file_field": ""
+  "prune_dest_dir": "",
+  "import_source_dir": "",
+  "old_base_url": ""
 }
