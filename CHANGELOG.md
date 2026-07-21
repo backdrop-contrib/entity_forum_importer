@@ -10,6 +10,12 @@ Moved onto the Acuity Migration Centre, split into a generic parent + per-source
 submodule, plus the asset scan / prune workflow and automatic attachment-field
 routing.
 
+- **Docs (2026-07-21):** README rewritten for the current shape — parent +
+  bbPress submodule, automatic (unnamed) attachment-field routing, the Assets
+  scan/prune tab, the three file directories, and the retired
+  `image_field`/`file_field` settings. Added `hook_help` for the bbPress
+  submodule covering the tabs, routing and directories.
+
 - **Acuity Migration Centre (2026-07-21).** The bbPress submodule is now a card in
   the Migration Centre's **WordPress** section, relocated from
   `admin/config/acuity-wpmc/bbforum` to

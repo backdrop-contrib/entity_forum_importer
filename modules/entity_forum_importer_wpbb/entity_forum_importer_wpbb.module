@@ -36,6 +36,37 @@
 define('ENTITY_FORUM_IMPORTER_WPBB_MISSING_REPORT_CAP', 500);
 
 /**
+ * Implements hook_help().
+ */
+function entity_forum_importer_wpbb_help($path, $arg) {
+  switch ($path) {
+    case 'admin/help#entity_forum_importer_wpbb':
+      $output = '<h3>' . t('Entity Forum Importer — WordPress bbPress') . '</h3>';
+      $output .= '<p>' . t('Imports WordPress bbPress forums, topics and replies into Entity Forum. Run it from its card in the Acuity Migration Centre\'s WordPress section (<code>admin/config/acuity-migration/wordpress/bbforum</code>). Disposable — remove it once your migration is complete.') . '</p>';
+
+      $output .= '<h4>' . t('The tabs, in order of use') . '</h4>';
+      $output .= '<dl>';
+      $output .= '<dt>' . t('Overview') . '</dt><dd>' . t('A prerequisite checklist (WordPress connection set? users migrated? content imported?), the source-vs-imported counts, and the Run button.') . '</dd>';
+      $output .= '<dt>' . t('Settings') . '</dt><dd>' . t('Table prefix, batch size, fallback author, text format, the three file directories, and the old site base URL.') . '</dd>';
+      $output .= '<dt>' . t('Assets') . '</dt><dd>' . t('Scan the source for every referenced file and write a manifest + planning report; optionally copy just those files into a pruned folder so a large site uploads only what the forum uses.') . '</dd>';
+      $output .= '<dt>' . t('Missing files') . '</dt><dd>' . t('A persistent report of source files that could not be found during the last run, with a text download.') . '</dd>';
+      $output .= '</dl>';
+
+      $output .= '<h4>' . t('Attachments route into your fields automatically') . '</h4>';
+      $output .= '<p>' . t('Entity Forum owns no attachment mechanism — attachments are ordinary fields. Add an image and/or file field to the topic type <strong>and its Replies tab</strong> before importing; the importer sends each attachment to the most specific field that accepts its extension. Nothing needs naming. A file whose extension no field accepts is reported and skipped, never guessed. Run the Assets scan first to see which extensions your source uses, so you can build fields that cover them.') . '</p>';
+
+      $output .= '<h4>' . t('The three directories') . '</h4>';
+      $output .= '<ul>';
+      $output .= '<li>' . t('<strong>Source for pruning</strong> — the full source uploads tree the Assets tab prunes from.') . '</li>';
+      $output .= '<li>' . t('<strong>Prune destination</strong> — where the Assets tab writes the trimmed set.') . '</li>';
+      $output .= '<li>' . t('<strong>Import source</strong> — where the attachment, inline-image and avatar steps read files during the import (typically the prune destination once pruned). Leave empty to skip the file steps.') . '</li>';
+      $output .= '</ul>';
+      $output .= '<p>' . t('The import is idempotent — it can be re-run safely and updates previously imported items instead of duplicating them.') . '</p>';
+      return $output;
+  }
+}
+
+/**
  * Implements hook_menu().
  */
 function entity_forum_importer_wpbb_menu() {

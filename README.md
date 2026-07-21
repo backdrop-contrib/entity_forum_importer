@@ -9,15 +9,17 @@ It is **disposable by design**: enable it, run your migration, then uninstall
 it. It leaves the imported content (and its idempotency map) behind and takes
 only its own settings with it.
 
-**WordPress bbPress** is the implemented source today, via the
-[Acuity WP Migration Centre](https://github.com/backdrop-contrib) dashboard.
-The importer is built multi-source, each source lives in its own include -
-with **Backdrop Forum**, **Forum NG** and **comments** converters planned.
+The importer is a **generic parent plus one submodule per source**. The parent
+(`entity_forum_importer`) owns only the shared migrate map; each source is its
+own submodule. **WordPress bbPress** (`entity_forum_importer_wpbb`) is the
+implemented source today, appearing as a card in the **Acuity Migration Centre**
+under WordPress. **Backdrop Forum**, **Forum NG** and **comments** converters are
+planned as further submodules.
 
-The bbPress source will later be split into its own sub-module - at which point
-only that sub-module, not the importer itself, will depend on the WP Migration
-Centre. Until then, Entity Forum Importer requires it. (The planned Backdrop
-Forum and Forum NG converters read Backdrop's own database and won't need it.)
+Only the WordPress source submodule depends on the Acuity Migration Centre and
+the WordPress connection hub; the parent does not. A site enables just the
+converter it needs, and the planned Backdrop converters read Backdrop's own
+database and won't require any WordPress module.
 
 ---
 
@@ -41,15 +43,25 @@ new or was previously missed, never a duplicate.
 - **Full bbPress import**: forums (order and privacy preserved), topics,
   replies, and threaded reply relationships, in one batched run.
 - **Attachments import into your fields**, not a bespoke store. bbPress
-  attachments are copied to managed files and appended to the image or file
-  field you nominate on the topic type (and its replies), so imported
-  attachments arrive with a widget, and members can manage them like any other
-  upload. Files a private forum owns land in `private://`.
-- **Routing by allowed extensions, not mime.** Each attachment goes to whichever
-  of your fields accepts its extension (image field wins ties); anything neither
-  field accepts is **reported for action and skipped before any copy**, so
-  nothing is orphaned on disk. Widen the field, re-run, and only the missed
+  attachments are copied to managed files and appended to an image or file field
+  on the topic type (and its replies), so imported attachments arrive with a
+  widget and members can manage them like any other upload. Files a private
+  forum owns land in `private://`.
+- **Automatic field routing by allowed extensions, not mime, and zero config.**
+  The importer discovers every image/file field on the topic type and its replies
+  and sends each attachment to the **most specific** field that accepts its
+  extension (a `pdf`-only Documents field beats a catch-all Files field; images
+  keep an image field for their styles). Nothing needs naming. Anything no field
+  accepts is **reported for action and skipped before any copy**, so nothing is
+  orphaned on disk. Add a field for the extension, re-run, and only the missed
   files are copied.
+- **Asset scan & prune (the Assets tab).** Before importing, scan the source for
+  every file the forum actually references (attachments, inline images, avatars)
+  and write a downloadable manifest with a planning report — which extensions
+  appear on topics vs replies, each mapped to the field that would receive it, so
+  you can build fields and set upload limits *before* the first import. Optionally
+  copy just the referenced files into a pruned folder, so a large migration
+  uploads ~1,000 files instead of tens of thousands.
 - **Inline images handled correctly.** Images embedded in post text are copied
   local and their URLs rewritten to site-relative paths, kept distinct from
   field attachments (their URLs are part of the content and must not move).
@@ -73,8 +85,10 @@ new or was previously missed, never a duplicate.
 - Backdrop CMS 1.x
 - PHP 8.0+
 - [Entity Forum](https://backdropcms.org/project/entity_forum)
-- **Acuity WP Migration Centre** (`acuity_wpmc`), provides the source-database
-  connection and the migration dashboard the bbPress source registers on.
+- **Acuity Migration Centre** (`acuity_migration`), the dashboard framework the
+  bbPress source registers on (a dependency of the WordPress source submodule).
+- **Acuity WP Migration Centre** (`acuity_wpmc`), the WordPress source-database
+  connection (a dependency of the WordPress source submodule).
 - **Acuity WP User Migration** (`acuity_wpuser`), recommended for the bbPress
   source: run it first so forum posts can be matched to their imported authors.
 
@@ -101,12 +115,14 @@ to follow.
 1. **Install and configure Entity Forum**, and point the WordPress Migration
    Centre (under Acuity Migration Centre → WordPress) at your source database.
 2. **Build your attachment fields first.** Entity Forum owns no attachment
-   mechanism, attachments are ordinary fields. Add an image field and/or a
-   file field to the topic type **and its Replies tab**, then name them on the
-   importer settings form. If you skip this, the attachment step reports the
-   problem and skips rather than guessing.
+   mechanism — attachments are ordinary fields. Add an image field and/or a file
+   field to the topic type **and its Replies tab**. You do **not** name them
+   anywhere: routing is automatic, by each field's allowed extensions. Run the
+   **Assets** tab's scan first to see exactly which extensions your source uses
+   on topics vs replies, so you can build fields that cover them. A file whose
+   extension no field accepts is reported and skipped, never guessed.
 3. **Run the user migration first** (`acuity_wpuser`), so forum posts can be
-   attributed to their authors. The import form warns if it has not been run.
+   attributed to their authors. The Overview warns if it has not been run.
 
 **Settings** (`admin/config/acuity-migration/wordpress/bbforum/settings`):
 
@@ -115,18 +131,35 @@ to follow.
 - **Default author** - the account WP-orphaned posts fall back to (0 = "No
   longer a member"; consider a dedicated "Archived member" account).
 - **Text format** - the format imported post bodies are stored with.
-- **Uploads directory** - the source site's uploads folder, for copying
-  attachment and avatar files.
+- **Three directories**, each one job (all absolute filesystem paths):
+  - **Source for pruning** - the full source uploads tree the Assets tab prunes
+    *from*.
+  - **Prune destination** - where the Assets tab writes the trimmed file set.
+  - **Import source** - where the attachment, inline-image and avatar steps read
+    files *from* during the import (typically the prune destination once pruned,
+    or wherever you uploaded it on the destination server). Leave empty to skip
+    the file steps.
 - **Old base URL** - the source site's address, used to recognise and rewrite
   inline image URLs.
-- **Image field / File field** - the fields imported attachments are appended
-  to (only fields present on both the topic type and its replies are offered).
 
-**The run** processes, in order: forums → topics → replies → reply threading →
-attachments → avatars → inline-URL rewrite → topic statistics. Spam and trash
-are skipped; pending posts import as unpublished. When it finishes it reports
-anything that needs your attention, skipped extensions to add, the largest file
-size to allow, and any missing source files, with links to act on each.
+There is no image-field/file-field setting: attachment routing is automatic (see
+Key Features).
+
+**The Assets tab** (optional but recommended for large sites): **Scan** reads the
+source database for every referenced file and writes a downloadable JSON manifest
+plus a planning report (extensions per topic/reply → the field that would receive
+each, unrouted ones flagged, largest-file estimate). **Copy pruned set** then
+copies just those files from *Source for pruning* into *Prune destination*,
+preserving the `Y/m` structure — so you upload only the referenced files. The
+copy is incremental (files already present with a matching size are skipped) and
+reports the exact total and largest file from disk.
+
+**The run** (the **Overview** tab's Run button) processes, in order:
+forums → topics → replies → reply threading → attachments → avatars → inline-URL
+rewrite → topic statistics. Spam and trash are skipped; pending posts import as
+unpublished. When it finishes it reports anything that needs your attention —
+skipped extensions to add a field for, the largest file size to allow, and any
+missing source files — with links to act on each.
 
 
 **This is a Beta release for deployment testing.**
@@ -140,8 +173,9 @@ you cannot combine two different forums into a single Entity Forum. (This is
 such a fringe case it was decided against, raise an issue if you need it.)
 
 **Attachment fields must exist first.** Because Entity Forum's attachments are
-your own fields, the importer cannot create them for you, you build and name
-them before the attachment step runs (see Configuration).
+your own fields, the importer cannot create them for you — you build them before
+the attachment step runs (routing into them is then automatic; see
+Configuration). The Assets scan tells you which extensions to cover.
 
 **Inline images stay public.** Images embedded in post text are part of the
 content, so, as with Entity Forum itself, their URLs cannot be gated by forum
@@ -160,8 +194,10 @@ from real misses worth locating.
 - **[Entity Forum](https://backdropcms.org/project/entity_forum)** (required) -
   the forum system this importer fills. It provides the migrate map that makes
   imports idempotent.
-- **Acuity WP Migration Centre** (`acuity_wpmc`, required), WordPress source
-  database connection and the migration dashboard.
+- **Acuity Migration Centre** (`acuity_migration`, required by the WordPress
+  source submodule), the dashboard framework.
+- **Acuity WP Migration Centre** (`acuity_wpmc`, required by the WordPress source
+  submodule), WordPress source database connection.
 - **Acuity WP User Migration** (`acuity_wpuser`, recommended), imports the
   WordPress users this importer attributes forum posts to.
 
@@ -169,8 +205,9 @@ from real misses worth locating.
 
 ## Planned Features
 
-- Split into a generic parent module plus one submodule per source, so a site
-  enables only the converter it needs.
+The generic parent + per-source submodule split is **done** (the WordPress
+bbPress source is the first submodule). Planned further source submodules:
+
 - Backdrop Forum importer (the contrib `forum` module)
 - Forum NG importer
 - Comments importer
