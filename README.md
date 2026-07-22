@@ -181,6 +181,19 @@ Configuration). The Assets scan tells you which extensions to cover.
 content, so, as with Entity Forum itself, their URLs cannot be gated by forum
 privacy. Only field attachments are gated.
 
+> ### ⚠️ Disable file rename/relocate modules before importing
+>
+> The importer places each **private** forum's files directly in the
+> **private file system** and gives every file a unique name. A module that
+> rewrites file **paths or names** on save (for example
+> [File (Field) Paths](https://backdropcms.org/project/filefield_paths)) will
+> break this two ways: it can push private files into the **public** path —
+> **leaking them to anyone with the URL** — and it can rename two files onto
+> the same path, which aborts the attachment save so the file never lands on
+> the post. **Turn any such module off on Entity Forum's file and image
+> fields before you import.** See Entity Forum's own README for the full
+> rationale.
+
 **Some source files are unrecoverable.** Many "missing" inline files on a
 bbPress source are the attachments plugin's temporary staging paths
 (`hm_bbpui/temp/…`), ephemeral previews that never had permanent storage and

@@ -689,6 +689,17 @@ function entity_forum_importer_wpbb_save_file($source, $destination, array $valu
     return FALSE;
   }
 
+  // A managed-file row for this exact URI may already exist — e.g. a re-import
+  // after the migrate map was cleared but {file_managed} was not (the importer
+  // saves permanent files, which file_cron never garbage-collects). The URI
+  // carries the source ID, so a row at this URI IS this same attachment; reuse
+  // it instead of INSERTing and hitting the uri unique key (1062). The copy
+  // above has already refreshed the bytes on disk.
+  $existing = file_load_multiple(array(), array('uri' => $uri));
+  if ($existing) {
+    return reset($existing);
+  }
+
   $values += array(
     'filename' => basename($uri),
     'filemime' => file_get_mimetype($uri),
@@ -964,6 +975,14 @@ function entity_forum_importer_wpbb_attach_file($file, $entity_type, $entity_id,
     // Alt text is required by some formatters and absent from the source;
     // the filename is the only thing bbPress knew about the picture.
     $value += array('alt' => $file->filename, 'title' => '');
+  }
+  // file_field_update() (invoked on save) reads $entity->original to diff file
+  // usage; a programmatic save leaves it unset, tripping an "Undefined property
+  // ...::$original" notice and skipping the diff. We only ever append here, so
+  // the entity as loaded (pre-append) is the correct original. Clone before
+  // mutating the field so the diff sees the real prior file set.
+  if (!isset($entity->original)) {
+    $entity->original = clone $entity;
   }
   $items[] = $value;
   $entity->{$field_name}[LANGUAGE_NONE] = $items;
