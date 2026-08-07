@@ -4,6 +4,31 @@ Notable changes per release. The unreleased section accumulates change
 summaries between pushes and doubles as the text for commit / release
 descriptions.
 
+## 1.0.0-beta4 (2026-08-07)
+
+Hardened attachment re-import so a run after a partial reset no longer fails on
+a duplicate file URI, and documented the incompatibility with modules that
+rename or relocate managed files. Git tag: `1.x-1.0.0-beta4`.
+
+- **README:** added a prominent Limitations warning to disable file
+  rename/relocate modules (File (Field) Paths the common example) before
+  importing. Such a module can push a private forum's imported files into the
+  public path (leaking them) and can rename two attachments onto the same path,
+  which aborts the attachment save so the file never lands on the post. Full
+  rationale in Entity Forum's README.
+- **Re-import hardening:** attachment saving now reuses an existing
+  `{file_managed}` row at the destination URI instead of inserting a new one, so
+  a re-import after a partial reset (migrate map cleared but the managed-file
+  rows left behind) no longer fails with a duplicate-URI error. The importer
+  saves permanent files, which are never garbage-collected, so those rows
+  outlive a content wipe.
+- **Cleaner logs:** the attachment step now sets `$entity->original` before
+  saving, so core's file-usage bookkeeping no longer emits an "Undefined
+  property …::$original" notice on each imported attachment.
+- **CLAUDE.md:** documented the full three-part reset (migrate map +
+  `{file_managed}`/usage rows + physical folders) needed for a truly clean
+  re-import.
+
 ## 1.0.0-beta3 (2026-07-22)
 
 Moved onto the Acuity Migration Centre, split into a generic parent + per-source
