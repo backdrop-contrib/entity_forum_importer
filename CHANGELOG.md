@@ -4,7 +4,11 @@ Notable changes per release. The unreleased section accumulates change
 summaries between pushes and doubles as the text for commit / release
 descriptions.
 
-## 1.0.0-beta4 (unreleased)
+## 1.0.0-beta4 (2026-08-07)
+
+Hardened attachment re-import so a run after a partial reset no longer fails on
+a duplicate file URI, and documented the incompatibility with modules that
+rename or relocate managed files. Git tag: `1.x-1.0.0-beta4`.
 
 - **README:** added a prominent Limitations warning to disable file
   rename/relocate modules (File (Field) Paths the common example) before
